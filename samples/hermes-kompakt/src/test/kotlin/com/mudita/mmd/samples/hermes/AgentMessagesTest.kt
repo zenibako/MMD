@@ -103,3 +103,20 @@ class BotChatWritableTest {
         assertEquals("Hermes refused the message: Session is locked", sendFailureLine(other))
     }
 }
+
+class OwnTurnNoticeTest {
+    @Test fun plainInternalNotificationIsYourMessage() {
+        val m = historyEntries("user", "@system-admin hi", 1L, displayKind = "internal_notification").single()
+        assertEquals("user", m.role)
+        assertEquals(MessageKind.CONVERSATION, m.kind)
+        assertEquals("@system-admin hi", m.text)
+    }
+
+    @Test fun realNoticesStayHidden() {
+        for (text in listOf("[Cronjob Daily GitLab] ran", "[ASYNC DELEGATION BATCH — x]", "[kanban Task t1] done", "[System note: …]")) {
+            assertEquals(MessageKind.SYSTEM, historyEntries("user", text, 1L, displayKind = "internal_notification").single().kind)
+        }
+        assertEquals(MessageKind.SYSTEM, historyEntries("user", "Message from 🤖 Lead Dev (@lead-dev): x", 1L, displayKind = "internal_notification").single().kind)
+        assertEquals(MessageKind.SYSTEM, historyEntries("assistant", "plain", 1L, displayKind = "internal_notification").single().kind)
+    }
+}

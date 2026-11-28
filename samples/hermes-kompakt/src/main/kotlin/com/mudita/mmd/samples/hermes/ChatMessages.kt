@@ -51,6 +51,7 @@ fun historyEntries(
         if (fromAgent != null) {
             return listOf(ChatMessage(AGENT_ROLE, fromAgent.text, time, sender = fromAgent.sender, senderHandle = fromAgent.handle))
         }
+        if (isOwnTurnStoredAsNotice(kind, body)) return listOf(ChatMessage("user", body, time))
     }
     if (kind !in PLAIN_DISPLAY_KINDS && r != "tool") {
         return listOfNotNull(body.takeIf { it.isNotEmpty() }?.let { ChatMessage(r, it, time, MessageKind.SYSTEM, label = kind) })
@@ -102,4 +103,16 @@ fun visibleMessages(all: List<ChatMessage>, showTools: Boolean): List<ChatMessag
         }
     }
     return out
+}
+
+/**
+ * Whether a `user` entry Hermes stored as an `internal_notification` is really something you
+ * typed: Hermes 0.23 files turns that reach a live Bot Chat (or come in through the gateway)
+ * that way. Its own notices in that kind are bracketed ("[Cronjob …]", "[ASYNC DELEGATION …]",
+ * "[kanban Task …]", "[System note: …]") or stamped by another agent; plain text is yours.
+ */
+fun isOwnTurnStoredAsNotice(displayKind: String, text: String): Boolean {
+    if (displayKind != "internal_notification") return false
+    val t = text.trimStart()
+    return t.isNotEmpty() && !t.startsWith("[") && parseStampedMessage(t) == null
 }
