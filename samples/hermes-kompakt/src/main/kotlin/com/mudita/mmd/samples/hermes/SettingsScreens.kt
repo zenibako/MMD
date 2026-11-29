@@ -120,10 +120,12 @@ private fun ServerPage(settings: HermesSettings, onSave: (HermesSettings) -> Uni
             Box(Modifier.weight(1f)) {
                 SheetButton("Test") {
                     val seq = ++testSeq
-                    if (isCleartextUrl(url)) {
+                    // Test exactly what Save would store.
+                    val target = normalizeUrl(url)
+                    if (isCleartextUrl(target)) {
                         status = CLEARTEXT_MESSAGE
                     } else {
-                        val tested = settings.copy(baseUrl = url)
+                        val tested = settings.copy(baseUrl = target)
                         status = "Testing…"
                         scope.launch {
                             val result = HermesClient(tested).healthCheck()
@@ -135,10 +137,11 @@ private fun ServerPage(settings: HermesSettings, onSave: (HermesSettings) -> Uni
             }
             Box(Modifier.weight(1f)) {
                 SheetButton("Save", filled = true) {
-                    if (isCleartextUrl(url)) {
+                    val target = normalizeUrl(url)
+                    if (isCleartextUrl(target)) {
                         status = CLEARTEXT_MESSAGE
                     } else {
-                        onSave(settings.copy(baseUrl = url))
+                        onSave(settings.copy(baseUrl = target))
                         onBack()
                     }
                 }

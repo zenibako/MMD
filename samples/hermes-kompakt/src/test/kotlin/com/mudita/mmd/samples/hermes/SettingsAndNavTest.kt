@@ -37,3 +37,13 @@ class LatestButtonTest {
         assertEquals("New reply ↓", latestButtonLabel(atBottom = false, unseenBelow = true))
     }
 }
+
+class ServerUrlTest {
+    @Test fun testAndSaveUseTheSameNormalizedUrl() {
+        assertEquals("https://hermes.example.ts.net", normalizeUrl(" hermes.example.ts.net/ "))
+        assertEquals("http://10.0.0.2:8642", normalizeUrl("http://10.0.0.2:8642/"))
+        // The cleartext check sees the stored form: a bare host becomes https and passes.
+        assertEquals(false, isCleartextUrl(normalizeUrl("hermes.example.ts.net")))
+        assertEquals(true, isCleartextUrl(normalizeUrl("HTTP://10.0.0.2")))
+    }
+}

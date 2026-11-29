@@ -935,7 +935,7 @@ fun ChatScreen(
             // of the compose bar: a lock and the source's icon, and a pencil that copies the
             // session into a writable one ("Continue here").
             ComposeBar {
-                ReadOnlyIcons(source, 24.dp)
+                ReadOnlyIcons(sessionSource, 24.dp)
                 Spacer(Modifier.weight(1f))
                 OutlinedSquareButton(Icons.Outlined.Edit, "Continue here", enabled = !forking) {
                     forking = true
