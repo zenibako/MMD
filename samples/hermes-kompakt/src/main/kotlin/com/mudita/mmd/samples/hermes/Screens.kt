@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -774,6 +775,44 @@ fun ChatScreen(
         }
     }
 
+    // Activity from elsewhere (Desktop, TUI, WebUI, relays, cron) while this chat is open and on
+    // screen: probe the newest message id, and fetch and merge the newest rows only when it
+    // changed, so a quiet chat costs one small request and no redraw. Paused while this app's
+    // own turn is running; stops with the screen off or the app in the background.
+    var remoteStatus by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(sessionId, historyLoaded) {
+        if (!historyLoaded) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastChange = System.currentTimeMillis()
+            var remoteWorking = false
+            while (true) {
+                delay(pollDelayMs(System.currentTimeMillis() - lastChange))
+                if (sending || live != null) {
+                    lastChange = System.currentTimeMillis()
+                    continue
+                }
+                val newest = runCatching { client.newestMessageId(sessionId) }.getOrNull()
+                val known = messages.lastOrNull { it.id != null }?.id
+                if (newest == null || newest == known) {
+                    remoteStatus = remoteActivityLine(remoteWorking, System.currentTimeMillis() - lastChange)
+                    if (remoteStatus == null) remoteWorking = false
+                    continue
+                }
+                val page = runCatching { client.messages(sessionId, latest = 50) }.getOrNull() ?: continue
+                val merged = mergeLatest(messages, page)
+                    ?: runCatching { client.messages(sessionId) }.getOrNull()
+                    ?: continue
+                // This app's own turn may have started while fetching: its stream owns the chat.
+                if (sending || live != null) continue
+                messages.clear()
+                messages.addAll(merged)
+                lastChange = System.currentTimeMillis()
+                remoteWorking = !endsTurn(merged.lastOrNull { it.kind != MessageKind.SYSTEM })
+                remoteStatus = remoteActivityLine(remoteWorking, 0)
+            }
+        }
+    }
+
     // Once the history is in: open at a linked message, else where you left off if the chat
     // hasn't changed since, else (below) at the newest message.
     var openPending by remember { mutableStateOf(true) }
@@ -877,7 +916,7 @@ fun ChatScreen(
                 SmallOutlinedButton(label) { goToLatest() }
             }
         }
-        (forkStatus ?: working)?.let {
+        (forkStatus ?: working ?: remoteStatus)?.let {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

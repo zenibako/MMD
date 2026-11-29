@@ -234,8 +234,16 @@ class HermesClient(
             ?: o.str("id", "session_id")
     }
 
-    suspend fun messages(sessionId: String): List<ChatMessage> = withContext(Dispatchers.IO) {
-        val body = requestOk("GET", "/api/sessions/${enc(sessionId)}/messages")
+    /** The id of the session's newest stored message (any kind), or null; a cheap change probe. */
+    suspend fun newestMessageId(sessionId: String): String? = withContext(Dispatchers.IO) {
+        val body = requestOk("GET", "/api/sessions/${enc(sessionId)}/messages?order=latest&limit=1")
+        arrayIn(body, "messages", "data", "items").objects().lastOrNull()?.str("id")?.ifEmpty { null }
+    }
+
+    /** The session's history, or with [latest] only that many newest rows (still oldest first). */
+    suspend fun messages(sessionId: String, latest: Int? = null): List<ChatMessage> = withContext(Dispatchers.IO) {
+        val query = latest?.let { "?order=latest&limit=$it" }.orEmpty()
+        val body = requestOk("GET", "/api/sessions/${enc(sessionId)}/messages$query")
         arrayIn(body, "messages", "data", "items").objects().flatMap { o ->
             historyEntries(
                 role = o.str("role"),
