@@ -71,8 +71,8 @@ class PickerRowsTest {
         assertEquals(listOf(route, kimi), pickerRows(listOf(kimi), route))
     }
 
-    @Test fun listedOrUnknownDefaultLeavesTheCatalog() {
-        assertEquals(listOf(kimi), pickerRows(listOf(kimi), kimi))
+    @Test fun currentSelectionMovesToTheTop() {
+        assertEquals(listOf(route, kimi), pickerRows(listOf(kimi, route), route))
         assertEquals(listOf(kimi), pickerRows(listOf(kimi), null))
     }
 }
