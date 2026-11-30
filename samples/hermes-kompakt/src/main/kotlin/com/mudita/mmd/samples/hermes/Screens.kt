@@ -1019,10 +1019,25 @@ fun ChatScreen(
             mentionWarning?.let { warning ->
                 MentionWarningLine(warning, onSendAnyway = { send(force = true) }, onEdit = { mentionWarning = null })
             }
+            // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
+            // the send button) sends. Hidden while mention suggestions use the space.
+            if (query == null || suggestions.isEmpty()) {
+                ShortcutBar(shortcutsFor(mentionChat)) { shortcut ->
+                    val (text, cursor) = insertShortcut(draft.text, draft.selection.end, shortcut)
+                    draft = TextFieldValue(text, TextRange(cursor))
+                    SettingsStore.setDraft(context, modelKey, text)
+                    mentionWarning = null
+                }
+            }
             ComposeBar {
                 MessageField(
                     value = draft,
                     onValueChange = {
+                        // The keyboard's Enter key sends rather than starting a new line.
+                        if (typedEnter(draft.text, it.text, it.selection.end)) {
+                            send()
+                            return@MessageField
+                        }
                         if (it.text != draft.text) mentionWarning = null
                         draft = it
                         SettingsStore.setDraft(context, modelKey, it.text)
@@ -1229,6 +1244,21 @@ private fun MentionWarningLine(text: String, onSendAnyway: () -> Unit, onEdit: (
             Box(Modifier.weight(1f)) { SheetButton("Edit") { onEdit() } }
             Box(Modifier.weight(1f)) { SheetButton("Send anyway") { onSendAnyway() } }
         }
+    }
+}
+
+/**
+ * A row of small outlined buttons above the message field, as in the stock apps' quick actions:
+ * no scrolling, no animation; whatever doesn't fit the width is left out.
+ */
+@Composable
+private fun ShortcutBar(shortcuts: List<String>, onTap: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        shortcuts.forEach { s -> SmallOutlinedButton(s) { onTap(s) } }
     }
 }
 

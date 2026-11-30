@@ -46,6 +46,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
@@ -378,7 +384,18 @@ fun MessageField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+        // A hardware Enter sends too (Shift+Enter still makes a new line).
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp)
+            .onPreviewKeyEvent { e ->
+                if (e.key == Key.Enter && !e.isShiftPressed) {
+                    if (e.type == KeyEventType.KeyUp) onSend()
+                    true
+                } else {
+                    false
+                }
+            },
         textStyle = style,
         maxLines = 4,
         cursorBrush = SolidColor(Color.Black),
