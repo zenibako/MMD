@@ -47,11 +47,34 @@ class GatewayModelTest {
         assertNull(gatewayPin(JSONObject("""{"model_config":"{\"browser_model_lock\":{\"model\":\"\"}}"}""")))
     }
 
-    @Test fun profileDefaultPinStaysProfileDefault() {
-        assertNull(selectedModel(pin = null, local = granite, profileDefault = granite))
-        assertNull(selectedModel(pin = granite, local = null, profileDefault = granite))
-        assertEquals(granite, selectedModel(pin = granite, local = granite, profileDefault = granite))
-        assertEquals(granite, selectedModel(pin = granite, local = null, profileDefault = ModelChoice("x", "other")))
+    @Test fun selectionComesFromTheGatewaysSource() {
+        val inherited = parseModelSelection(JSONObject("""{"model":"granite-4","effective_model":"granite-4","effective_provider":"ibm","model_source":"profile_default"}"""))!!
+        assertEquals(ModelSelection("granite-4", "ibm", "profile_default"), inherited)
+        val pinned = parseModelSelection(JSONObject("""{"effective_model":"granite-4","effective_provider":"ibm","model_source":"session_lock"}"""))!!
+        // Same name as the default, different state: the source decides, not the name.
+        assertEquals(true, inherited.inherited)
+        assertEquals(false, pinned.inherited)
+        assertEquals(true, isSelectedRow(null, inherited))
+        assertEquals(false, isSelectedRow(granite, inherited))
+        assertEquals(false, isSelectedRow(null, pinned))
+        assertEquals(true, isSelectedRow(granite, pinned))
+        assertEquals(false, isSelectedRow(ModelChoice("other", "granite-4"), pinned))
+        assertEquals(true, isSelectedRow(ModelChoice("", "granite-4"), pinned))
+    }
+
+    @Test fun olderGatewaysFallBackToTheLock() {
+        val row = JSONObject("""{"model_config":{"browser_model_lock":{"provider":"ibm","model":"granite-4","confirmed":true}}}""")
+        assertEquals(ModelSelection("granite-4", "ibm", "session_lock"), parseModelSelection(row))
+        assertNull(parseModelSelection(JSONObject("""{"model":"x"}""")))
+        assertNull(isSelectedRow(null, null).takeIf { it })
+    }
+
+    @Test fun cannotClearKeepsTheConfirmedModel() {
+        assertEquals(
+            "This gateway can't return a chat to the profile default. It stays on granite-4.",
+            cannotClearLine(ModelSelection("granite-4", "ibm", "session_lock"), null),
+        )
+        assertEquals("Hermes didn't clear the model: HTTP 500.", cannotClearLine(null, "Hermes didn't clear the model: HTTP 500."))
     }
 
     @Test fun clearEndpointComesFromCapabilities() {

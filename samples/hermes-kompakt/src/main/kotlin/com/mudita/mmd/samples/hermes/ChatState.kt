@@ -78,17 +78,6 @@ fun gatewayPin(session: JSONObject): ModelChoice? {
 }
 
 /**
- * What the Model sheet marks as chosen, trusting the gateway: no pin is "Profile default";
- * a pin is that model, except a pin this app made for "Profile default" ([local] null) that
- * still equals the profile's default, which stays "Profile default".
- */
-fun selectedModel(pin: ModelChoice?, local: ModelChoice?, profileDefault: ModelChoice?): ModelChoice? = when {
-    pin == null -> null
-    local == null && profileDefault != null && pin.model == profileDefault.model -> null
-    else -> pin
-}
-
-/**
  * The endpoint that clears a session's model pin, if the gateway's `/v1/capabilities`
  * advertises one (a DELETE on the session's `/model`), as `method to path`. Hermes 0.23.4
  * has none.
@@ -141,6 +130,47 @@ fun parseChatLink(link: String): ChatLink? {
     return ChatLink(slug, session.trim(), message?.trim()?.ifEmpty { null })
 }
 
-/** Said under "Profile default" when the gateway can't clear a pin: it pins [model] instead. */
-fun pinsDefaultNote(model: String): String =
-    "On this gateway, Profile default pins $model; the chat won't follow later changes to the default."
+
+// --- The gateway's model selection (Hermes 0.23.4-session-prompts and later) ---------------
+
+/**
+ * What a session runs on, as `GET /api/sessions/{id}` reports it: [model] and [provider] are
+ * the effective selection for the next turn; [source] says where it comes from:
+ * `profile_default` (the chat follows the profile's default), `session_lock` (pinned with
+ * POST …/model), `session_override` (a /model override from another surface) or
+ * `session_model` (a model saved on the session row). Only `profile_default` follows later
+ * changes to the default; whether a chat is pinned never comes from comparing names.
+ */
+data class ModelSelection(val model: String, val provider: String, val source: String) {
+    val inherited: Boolean get() = source == "profile_default"
+}
+
+/**
+ * Reads `effective_model`, `effective_provider` and `model_source` from a session row. On an
+ * older gateway without them, falls back to its `model_config.browser_model_lock` pin (a pin
+ * there is certain; no pin can't be told from "unknown", so that gives null).
+ */
+fun parseModelSelection(row: JSONObject): ModelSelection? {
+    val model = row.str("effective_model")
+    val source = row.str("model_source")
+    if (model.isNotEmpty() && source.isNotEmpty()) return ModelSelection(model, row.str("effective_provider"), source)
+    return gatewayPin(row)?.let { ModelSelection(it.model, it.provider, "session_lock") }
+}
+
+/**
+ * Whether a picker row is the chat's selection. [row] null is "Profile default": checked when
+ * the chat inherits. A model row is checked when the chat is pinned to that model (provider
+ * compared when both name one), even if it has the same name as today's default.
+ */
+fun isSelectedRow(row: ModelChoice?, selection: ModelSelection?): Boolean {
+    if (selection == null) return false
+    if (row == null) return selection.inherited
+    if (selection.inherited || row.model != selection.model) return false
+    return row.provider.isBlank() || selection.provider.isBlank() || row.provider == selection.provider
+}
+
+/** The line shown when "Profile default" can't be applied: the chat keeps its confirmed model. */
+fun cannotClearLine(selection: ModelSelection?, reason: String?): String {
+    val keeps = selection?.let { " It stays on ${it.model}." }.orEmpty()
+    return (reason ?: "This gateway can't return a chat to the profile default.") + keeps
+}

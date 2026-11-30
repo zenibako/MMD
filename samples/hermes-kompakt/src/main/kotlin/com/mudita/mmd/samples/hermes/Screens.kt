@@ -335,26 +335,29 @@ fun ChatScreen(
         HermesClient(settings, settings.profile(profileSlug))
     }
     val profileName = client.profileLabel()
-    // The model picked for this session; null is the profile's default. Shown from what the
-    // gateway reports (its pin in GET /api/sessions/{id}), with the app's own record only as a
-    // first guess until that answer arrives. Keyed per server, profile and session, as are the
-    // draft and the reading position.
+    // The chat's model as the gateway last confirmed it (GET /api/sessions/{id}: effective
+    // model and where it comes from); null until that answer arrives. The app never decides
+    // pinned vs inherited itself. Keyed per server, profile and session: the draft and the
+    // reading position.
     val modelKey = remember { sessionModelKey(SettingsStore.load(context).baseUrl, profileSlug, sessionId) }
-    var model by remember { mutableStateOf(SettingsStore.sessionModel(context, modelKey)) }
-    var gatewayPinned by remember { mutableStateOf<ModelChoice?>(null) }
-    var gatewayChecked by remember { mutableStateOf(false) }
-    // How this gateway clears a pin (from /v1/capabilities); null: it can't (Hermes 0.23.4).
+    var selection by remember { mutableStateOf<ModelSelection?>(null) }
+    // How this gateway clears a pin (from /v1/capabilities); null: it can't.
     var clearEndpoint by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var modelSaving by remember { mutableStateOf(false) }
+    var lockError by remember { mutableStateOf<String?>(null) }
 
-    // Re-reads the session row: its pin, and the source and title a linked chat starts without.
+    // Re-reads the session row: the model selection, and the source and title a linked chat
+    // starts without. A failed read keeps the last confirmed selection.
+    suspend fun reloadSessionRow(): Boolean {
+        val row = client.session(sessionId) ?: return false
+        if (sessionSource.isBlank()) sessionSource = row.str("source")
+        if (shownTitle.isBlank()) row.str("title").takeIf { it.isNotBlank() }?.let { shownTitle = it }
+        parseModelSelection(row)?.let { selection = it }
+        return true
+    }
+
     fun refreshSessionRow() {
-        scope.launch {
-            val row = client.session(sessionId) ?: return@launch
-            if (sessionSource.isBlank()) sessionSource = row.str("source")
-            if (shownTitle.isBlank()) row.str("title").takeIf { it.isNotBlank() }?.let { shownTitle = it }
-            gatewayPinned = gatewayPin(row)
-            gatewayChecked = true
-        }
+        scope.launch { reloadSessionRow() }
     }
     LaunchedEffect(sessionId) {
         clearEndpoint = client.capabilities()?.let(::clearModelEndpoint)
@@ -439,19 +442,13 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(Unit) { loadCatalog() }
-    // The gateway's pin wins over the app's record once both it and the profile default are known.
-    LaunchedEffect(gatewayChecked, gatewayPinned, catalog) {
-        if (!gatewayChecked) return@LaunchedEffect
-        val chosen = selectedModel(gatewayPinned, model, catalog?.second)
-        if (chosen != model) {
-            model = chosen
-            SettingsStore.setSessionModel(context, modelKey, chosen)
-        }
-    }
 
     fun openModelSheet() {
         modelSheet = true
+        lockError = null
         loadCatalog()
+        // Another surface may have changed the model since: show the gateway's current answer.
+        refreshSessionRow()
     }
 
     // A failed turn: the message that failed and one readable line about why, shown under it.
@@ -522,7 +519,7 @@ fun ChatScreen(
         working = "Thinking…"
         sending = true
         // The model this chat should answer with, to notice a fallback.
-        val expected = model?.model ?: catalog?.second?.model
+        val expected = selection?.model
         scope.launch {
             try {
                 // Tools this turn used, for the "Used …" line placed before the reply.
@@ -665,49 +662,41 @@ fun ChatScreen(
     var showTools by remember { mutableStateOf(SettingsStore.showToolMessages(context)) }
     var chatSheet by remember { mutableStateOf(false) }
 
-    var modelSaving by remember { mutableStateOf(false) }
-    var lockError by remember { mutableStateOf<String?>(null) }
 
-    // Shown as picked only once Hermes has accepted the lock.
+    // Applies a choice on the gateway, then shows what the gateway then reports: "Profile
+    // default" clears the pin (DELETE …/model), a model pins it (POST …/model). On a failure,
+    // or a gateway that can't clear, the last confirmed selection stays, with one line why.
     fun chooseModel(choice: ModelChoice?) {
-        if (choice == model || modelSaving) {
+        if (modelSaving) return
+        if (isSelectedRow(choice, selection)) {
             modelSheet = false
             return
         }
-        // A gateway that can clear a pin goes back to inheriting the default.
         val clear = clearEndpoint
-        if (choice == null && clear != null) {
-            modelSaving = true
-            lockError = null
-            scope.launch {
-                runCatching { client.clearSessionModel(sessionId, clear) }
-                    .onSuccess {
-                        model = null
-                        gatewayPinned = null
-                        SettingsStore.setSessionModel(context, modelKey, null)
-                        modelSheet = false
-                    }
-                    .onFailure { lockError = connectionError("Hermes didn't clear the model", it) }
-                modelSaving = false
-            }
-            return
-        }
-        val target = lockTarget(choice, catalog?.second)
-        if (target == null) {
-            lockError = "Hermes didn't say which model is the profile's default."
+        if (choice == null && clear == null) {
+            lockError = cannotClearLine(selection, null)
             return
         }
         modelSaving = true
         lockError = null
         scope.launch {
-            runCatching { client.lockSessionModel(sessionId, target) }
-                .onSuccess {
-                    model = choice
-                    gatewayPinned = target
-                    SettingsStore.setSessionModel(context, modelKey, choice)
-                    modelSheet = false
+            val applied = runCatching {
+                if (choice == null) client.clearSessionModel(sessionId, clear!!) else client.lockSessionModel(sessionId, choice)
+            }
+            applied.onFailure {
+                lockError = if (choice == null) {
+                    cannotClearLine(selection, connectionError("Hermes didn't clear the model", it) + ".")
+                } else {
+                    connectionError("Hermes didn't accept ${choice.model}", it)
                 }
-                .onFailure { lockError = connectionError("Hermes didn't accept ${target.model}", it) }
+            }
+            if (applied.isSuccess) {
+                if (reloadSessionRow()) {
+                    modelSheet = false
+                } else {
+                    lockError = "Saved, but Hermes didn't confirm the chat's model. Reopen the chat to check."
+                }
+            }
             modelSaving = false
         }
     }
@@ -839,7 +828,7 @@ fun ChatScreen(
         // Like a Messages thread: who you're talking to (the profile) above the conversation.
         // The profile and the model this chat answers with (picked, or the profile's default
         // once known) in the small line above the title; tapping it opens the Model sheet.
-        val shownModel = model?.model ?: catalog?.second?.model
+        val shownModel = selection?.model
         MessagesTopBar(
             label = listOfNotNull(profileName, shownModel).joinToString(" · "),
             title = sessionTitleOrPlaceholder(shownTitle),
@@ -999,7 +988,7 @@ fun ChatScreen(
                     chatSheet = false
                     goToLatest()
                 }
-                SheetButton("Model: ${model?.model ?: "Profile default"}") {
+                SheetButton("Model: ${selection?.let { if (it.inherited) "Profile default · ${it.model}" else it.model } ?: "…"}") {
                     chatSheet = false
                     openModelSheet()
                 }
@@ -1023,18 +1012,14 @@ fun ChatScreen(
             KompaktSheet("Model", onDismiss = { modelSheet = false }) {
                 val c = catalog
                 // Always offered, so a chat can go back to the default even if the catalog fails.
+                val defaultModel = selection?.takeIf { it.inherited }?.model ?: c?.second?.model
                 ChoiceButton(
-                    "Profile default" + (c?.second?.let { " · ${it.model}" } ?: ""),
-                    selected = isCurrentChoice(null, model),
+                    "Profile default" + (defaultModel?.let { " · $it" } ?: ""),
+                    selected = isSelectedRow(null, selection),
                 ) { chooseModel(null) }
-                // Said before the tap: this gateway can only pin the default, not follow it.
-                if (clearEndpoint == null) {
-                    c?.second?.let {
-                        TextMMD(
-                            pinsDefaultNote(it.model),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                // A pinned chat says so, also when the pin has the default's name.
+                selection?.takeIf { !it.inherited }?.let {
+                    TextMMD("Pinned to ${it.model}; it won't follow the profile default.", style = MaterialTheme.typography.bodyMedium)
                 }
                 lockError?.let { TextMMD(it, style = MaterialTheme.typography.bodyLarge) }
                 if (modelSaving) TextMMD("Saving…", style = MaterialTheme.typography.bodyLarge)
@@ -1051,7 +1036,7 @@ fun ChatScreen(
                     ) {
                         items(c.first) { m ->
                             Box(Modifier.padding(end = 4.dp)) {
-                                ChoiceButton(m.label, selected = isCurrentChoice(m, model)) { chooseModel(m) }
+                                ChoiceButton(m.label, selected = isSelectedRow(m, selection)) { chooseModel(m) }
                             }
                         }
                     }
