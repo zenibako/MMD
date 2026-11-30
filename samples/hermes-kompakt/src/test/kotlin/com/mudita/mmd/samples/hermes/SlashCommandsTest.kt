@@ -38,3 +38,13 @@ class ShortcutFitTest {
         assertEquals(0, fittingCount(listOf(500), 8, 400))
     }
 }
+
+class SlashRowsTest {
+    @Test fun moreRowWhenTheyDontFit() {
+        val all = slashSuggestions("")
+        val rows = slashRowsToShow(all, 4)
+        assertEquals(4, rows.size)
+        assertEquals(MORE_COMMANDS, rows.last().handle)
+        assertEquals(slashSuggestions("ti"), slashRowsToShow(slashSuggestions("ti"), 4))
+    }
+}

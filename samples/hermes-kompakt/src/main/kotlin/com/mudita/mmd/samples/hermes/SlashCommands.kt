@@ -4,11 +4,11 @@ package com.mudita.mmd.samples.hermes
  * Slash commands typed in a chat. Hermes's API doesn't run slash commands (they'd reach the
  * agent as plain text), so the app runs these itself with the API it already uses.
  */
-enum class SlashCommand(val word: String, val help: String) {
+enum class SlashCommand(val word: String, val help: String, val takesText: Boolean = false) {
     MODEL("model", "Choose this chat's model"),
     NEW("new", "Start a new chat"),
     RETRY("retry", "Send your last message again"),
-    TITLE("title", "Rename this chat: /title <name>"),
+    TITLE("title", "Rename this chat: /title <name>", takesText = true),
     PIN("pin", "Pin this chat to the top"),
     UNPIN("unpin", "Unpin this chat"),
     HELP("help", "List these commands"),
@@ -46,3 +46,13 @@ fun applySlash(text: String, cursor: Int, word: String): Pair<String, Int> {
 
 /** The /help line. */
 fun slashHelp(): String = SlashCommand.entries.joinToString("  ") { "/${it.word}" }
+
+/** The row that stands for "more commands than fit here": opens the Commands sheet. */
+const val MORE_COMMANDS = "…"
+
+/**
+ * The suggestion rows for [matches] in [rows] rows: all of them when they fit, else the first
+ * rows − 1 and a last "… More commands" row.
+ */
+fun slashRowsToShow(matches: List<MentionCandidate>, rows: Int): List<MentionCandidate> =
+    if (matches.size <= rows) matches else matches.take(rows - 1) + MentionCandidate(MORE_COMMANDS, "More commands")

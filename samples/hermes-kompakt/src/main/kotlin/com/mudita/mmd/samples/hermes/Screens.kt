@@ -643,6 +643,7 @@ fun ChatScreen(
         onDispose { if (HardwareKeys.startTyping === handler) HardwareKeys.startTyping = null }
     }
 
+    var commandsSheet by remember { mutableStateOf(false) }
     // A slash command's result, shown in the status line until the next one or a send.
     var commandNote by remember { mutableStateOf<String?>(null) }
 
@@ -1089,12 +1090,18 @@ fun ChatScreen(
             val suggestions = query?.let { mentionSuggestions(it.prefix, mentionCandidates, suggestionRows) }.orEmpty()
             // Typing "/" at the start: the app's commands, tap to complete.
             val slash = slashQuery(draft.text, draft.selection.end)
-            val slashRows = slash?.let { slashSuggestions(it).take(suggestionRows) }.orEmpty()
+            val slashMatches = slash?.let { slashSuggestions(it) }.orEmpty()
+            // More matches than rows: the last row opens the full Commands sheet instead.
+            val slashRows = slashRowsToShow(slashMatches, suggestionRows)
             if (slashRows.isNotEmpty()) {
                 MentionSuggestions(slashRows, prefix = "/") { c ->
-                    val (text, cursor) = applySlash(draft.text, draft.selection.end, c.handle)
-                    draft = TextFieldValue(text, TextRange(cursor))
-                    SettingsStore.setDraft(context, modelKey, text)
+                    if (c.handle == MORE_COMMANDS) {
+                        commandsSheet = true
+                    } else {
+                        val (text, cursor) = applySlash(draft.text, draft.selection.end, c.handle)
+                        draft = TextFieldValue(text, TextRange(cursor))
+                        SettingsStore.setDraft(context, modelKey, text)
+                    }
                 }
             }
             if (query != null && suggestions.isNotEmpty()) {
@@ -1112,6 +1119,11 @@ fun ChatScreen(
             // the send button) sends. Hidden while mention suggestions use the space.
             if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
                 ShortcutBar(shortcutsFor(mentionChat)) { shortcut ->
+                    // "/" lists every command in a sheet rather than typing a slash.
+                    if (shortcut == "/") {
+                        commandsSheet = true
+                        return@ShortcutBar
+                    }
                     val (text, cursor) = insertShortcut(draft.text, draft.selection.end, shortcut)
                     draft = TextFieldValue(text, TextRange(cursor))
                     SettingsStore.setDraft(context, modelKey, text)
@@ -1143,6 +1155,25 @@ fun ChatScreen(
             }
         }
     }
+        if (commandsSheet) {
+            // Every command, one outlined row each (the sheet scrolls when sideways). Commands
+            // that take text (/title) go into the field to finish; the rest run at once.
+            KompaktSheet("Commands", onDismiss = { commandsSheet = false }) {
+                SlashCommand.entries.forEach { c ->
+                    ChoiceButton("/${c.word} · ${c.help}", selected = false) {
+                        commandsSheet = false
+                        if (c.takesText) {
+                            val text = "/${c.word} "
+                            draft = TextFieldValue(text, TextRange(text.length))
+                            SettingsStore.setDraft(context, modelKey, text)
+                            runCatching { messageFocus.requestFocus() }
+                        } else {
+                            runSlash(SlashInput(c, ""))
+                        }
+                    }
+                }
+            }
+        }
         readerMessage?.let { m ->
             MessageReader(
                 message = m,
@@ -1313,8 +1344,8 @@ private fun MentionSuggestions(suggestions: List<MentionCandidate>, prefix: Stri
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextMMD("$prefix${c.handle}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                if (!c.name.equals(c.handle, ignoreCase = true)) {
+                TextMMD(if (c.handle == MORE_COMMANDS) "More commands ›" else "$prefix${c.handle}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                if (c.handle != MORE_COMMANDS && !c.name.equals(c.handle, ignoreCase = true)) {
                     TextMMD(
                         "  ${c.name}",
                         modifier = Modifier.weight(1f),
