@@ -21,3 +21,19 @@ fun insertShortcut(text: String, cursor: Int, shortcut: String): Pair<String, In
     val insert = lead + shortcut + if (after.startsWith(" ")) "" else " "
     return before + insert + after to at + lead.length + shortcut.length + 1
 }
+
+/**
+ * Hardware keys typed while the message field isn't focused. The open chat sets
+ * [startTyping]; MainActivity passes it each printable key (or null for Enter) and drops the
+ * key when it returns true.
+ */
+object HardwareKeys {
+    var startTyping: ((Char?) -> Boolean)? = null
+}
+
+/** The draft after a key typed to start the message: [ch] appended, cursor at the end. */
+fun appendTyped(text: String, ch: Char): Pair<String, Int> = (text + ch).let { it to it.length }
+
+/** The character a hardware key types, if it's one that should start a message. */
+fun startsMessage(unicodeChar: Int): Char? =
+    unicodeChar.takeIf { it > 0 }?.toChar()?.takeIf { !it.isISOControl() }

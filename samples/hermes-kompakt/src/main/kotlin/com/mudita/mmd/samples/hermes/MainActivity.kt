@@ -2,6 +2,7 @@ package com.mudita.mmd.samples.hermes
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -63,6 +64,21 @@ data class PendingLink(val link: ChatLink, val token: Long = System.nanoTime())
 class MainActivity : ComponentActivity() {
     // A chat link to open (hermes://chat/<profile>/<session>[#<message>]), e.g. from an ntfy alert.
     private var link by mutableStateOf<PendingLink?>(null)
+
+    // A hardware key while no text field has focus starts a message in the open chat.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = HardwareKeys.startTyping
+        if (handler != null && event.action == KeyEvent.ACTION_DOWN && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+            val ch = startsMessage(event.unicodeChar)
+            val consumed = when {
+                ch != null -> handler(ch)
+                event.keyCode == KeyEvent.KEYCODE_ENTER -> handler(null)
+                else -> false
+            }
+            if (consumed) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

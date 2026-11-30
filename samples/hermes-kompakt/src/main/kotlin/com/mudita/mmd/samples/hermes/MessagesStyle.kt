@@ -52,6 +52,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
@@ -379,6 +382,8 @@ fun MessageField(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
     bold: (String) -> List<IntRange> = { emptyList() },
+    focusRequester: FocusRequester? = null,
+    onFocusChange: (Boolean) -> Unit = {},
 ) {
     val style = MaterialTheme.typography.bodyLarge.copy(color = Color.Black)
     BasicTextField(
@@ -387,6 +392,8 @@ fun MessageField(
         // A hardware keyboard's Enter sends (Shift+Enter makes a new line); the on-screen
         // keyboard's Enter still starts a new line.
         modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { onFocusChange(it.isFocused) }
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp)
             .onPreviewKeyEvent { e ->

@@ -12,6 +12,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import com.mudita.mmd.components.menus.DropdownMenuItemMMD
 import com.mudita.mmd.components.menus.DropdownMenuMMD
@@ -58,6 +59,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -620,6 +623,25 @@ fun ChatScreen(
     val knownHandles = remember(mentionCandidates, sessionSource) {
         mentionCandidates.map { it.handle }.toSet() + if (sessionSource == "bot_room") ROOM_WIDE_HANDLES else emptySet()
     }
+    // Typing on a hardware keyboard anywhere in the chat starts the message: the first key goes
+    // into the field and focuses it (Enter just focuses it).
+    val messageFocus = remember { FocusRequester() }
+    var messageFocused by remember { mutableStateOf(false) }
+    DisposableEffect(readOnly) {
+        val handler: (Char?) -> Boolean = handler@{ ch ->
+            if (readOnly || messageFocused) return@handler false
+            runCatching { messageFocus.requestFocus() }
+            if (ch != null) {
+                val (text, cursor) = appendTyped(draft.text, ch)
+                draft = TextFieldValue(text, TextRange(cursor))
+                SettingsStore.setDraft(context, modelKey, text)
+            }
+            true
+        }
+        HardwareKeys.startTyping = handler
+        onDispose { if (HardwareKeys.startTyping === handler) HardwareKeys.startTyping = null }
+    }
+
     // A send held back because a mention names nobody here; Send anyway goes ahead.
     var mentionWarning by remember { mutableStateOf<String?>(null) }
 
@@ -960,9 +982,27 @@ fun ChatScreen(
                 item(key = "failure") { FailureLine(line, retryEnabled = !sending) { retry() } }
             }
         }
-        latestButtonLabel(atBottom = followBottom || !listState.canScrollForward, unseenBelow = unseenBelow)?.let { label ->
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), horizontalArrangement = Arrangement.End) {
-                SmallOutlinedButton(label) { goToLatest() }
+        // A long message whose start has scrolled off the top gets "↑ Top of message" (jumps to
+        // its first line); "Latest ↓" / "New reply ↓" sits at the right as before.
+        val latestLabel = latestButtonLabel(atBottom = followBottom || !listState.canScrollForward, unseenBelow = unseenBelow)
+        val density = LocalDensity.current
+        val topThresholdPx = with(density) { 48.dp.roundToPx() }
+        val showTop = showTopOfMessage(listState.firstVisibleItemScrollOffset, topThresholdPx)
+        if (latestLabel != null || showTop) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (showTop) {
+                    SmallOutlinedButton("↑ Top of message") {
+                        followBottom = false
+                        val index = listState.firstVisibleItemIndex
+                        scope.launch { listState.scrollToItem(index) }
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                latestLabel?.let { SmallOutlinedButton(it) { goToLatest() } }
             }
         }
         // One quiet line for what needs you or what's happening: this app's turn, an approval
@@ -1032,6 +1072,8 @@ fun ChatScreen(
             ComposeBar {
                 MessageField(
                     value = draft,
+                    focusRequester = messageFocus,
+                    onFocusChange = { messageFocused = it },
                     onValueChange = {
                         if (it.text != draft.text) mentionWarning = null
                         draft = it
