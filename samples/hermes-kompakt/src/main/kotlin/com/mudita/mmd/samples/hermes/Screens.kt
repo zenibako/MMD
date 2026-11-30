@@ -784,7 +784,16 @@ fun ChatScreen(
     var promptsSupported by remember { mutableStateOf(true) }
     suspend fun checkPrompts() {
         if (!promptsSupported || sending) return
-        val pending = client.sessionPrompts(sessionId)
+        // A network error (e.g. Tailscale reconnecting) skips this check; the next probe retries.
+        // Only cancellation propagates, so neither the open effect nor the loop can crash.
+        val pending = try {
+            client.sessionPrompts(sessionId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Hermes", "Prompt check failed", e)
+            return
+        }
         if (pending == null) {
             promptsSupported = false
             return
@@ -815,7 +824,7 @@ fun ChatScreen(
                     lastChange = System.currentTimeMillis()
                     continue
                 }
-                runCatching { checkPrompts() }
+                checkPrompts()
                 val newest = runCatching { client.newestMessageId(sessionId) }.getOrNull()
                 val known = messages.lastOrNull { it.id != null }?.id
                 if (newest == null || newest == known) {
