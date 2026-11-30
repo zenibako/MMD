@@ -367,12 +367,30 @@ class HermesClient(
      * [ApprovalOutcome.AlreadyResolved] rather than an error.
      */
     suspend fun answerApproval(approval: ApprovalRequest, choice: String): ApprovalOutcome = withContext(Dispatchers.IO) {
+        approval.sessionId?.let { sid ->
+            val (code, text) = request(
+                "POST",
+                "/api/sessions/${enc(sid)}/prompts/${enc(approval.requestId.orEmpty())}",
+                JSONObject(sessionPromptBody(approval, choice)),
+            )
+            return@withContext if (code in 200..299) ApprovalOutcome.Answered(choice) else approvalFailure(code, text)
+        }
         val (code, text) = request(
             "POST",
             "/v1/runs/${enc(approval.runId)}/approval",
             JSONObject(approvalBody(approval, choice)),
         )
         if (code in 200..299) ApprovalOutcome.Answered(choice) else approvalFailure(code, text)
+    }
+
+    /**
+     * The session's waiting approvals (`GET /api/sessions/{id}/prompts`), or null when this
+     * gateway or profile doesn't offer them (404, or 403 `session_prompts_disabled`).
+     */
+    suspend fun sessionPrompts(sessionId: String): List<ApprovalRequest>? = withContext(Dispatchers.IO) {
+        val (code, text) = request("GET", "/api/sessions/${enc(sessionId)}/prompts")
+        if (code !in 200..299) return@withContext null
+        runCatching { parseSessionPrompts(JSONObject(text), sessionId) }.getOrNull()
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")

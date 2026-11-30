@@ -2,6 +2,7 @@ package com.mudita.mmd.samples.hermes
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,7 +68,7 @@ class ApprovalOutcomeTest {
     @Test fun quietLines() {
         assertEquals("Approved terminal once.", approvalOutcomeLine(ApprovalOutcome.Answered("once"), "terminal"))
         assertEquals("Denied terminal.", approvalOutcomeLine(ApprovalOutcome.Answered("deny"), "terminal"))
-        assertTrue(approvalOutcomeLine(ApprovalOutcome.AlreadyResolved, "terminal").contains("already answered"))
+        assertEquals("Already handled.", approvalOutcomeLine(ApprovalOutcome.AlreadyResolved, "terminal"))
     }
 }
 
@@ -127,5 +128,42 @@ class StreamToolNameTest {
 
     @Test fun namelessToolEventsAreDropped() {
         assertEquals(emptyList<ChatEvent>(), StreamAssembler().accept("tool.completed", JSONObject("{}")))
+    }
+}
+
+class SessionPromptsTest {
+    private val body = JSONObject(
+        """{"prompts":[{"kind":"approval","prompt_id":"req_1","execution_generation":4,
+            "command":"rm -f /tmp/x","description":"Delete a file","choices":["once","deny","session","always"]},
+           {"kind":"approval","prompt_id":"","execution_generation":4,"command":"x"}]}""",
+    )
+
+    @Test fun readsAnswerablePrompts() {
+        val p = parseSessionPrompts(body, "api_1").single()
+        assertEquals("req_1", p.requestId)
+        assertEquals(4L, p.generation)
+        assertEquals("api_1", p.sessionId)
+        assertEquals("Delete a file", p.summary)
+        assertEquals(listOf("once", "session", "always"), p.approveChoices)
+    }
+
+    @Test fun answerBodyIsExactlyGenerationAndChoice() {
+        val p = parseSessionPrompts(body, "api_1").single()
+        assertEquals(mapOf("execution_generation" to 4L, "choice" to "deny"), sessionPromptBody(p, "deny"))
+    }
+
+    @Test fun goneFromTheListMeansHandledElsewhere() {
+        val p = parseSessionPrompts(body, "api_1").single()
+        assertTrue(stillPending(p, listOf(p)))
+        assertFalse(stillPending(p, emptyList()))
+        assertFalse(stillPending(p, listOf(p.copy(generation = 5))))
+    }
+
+    @Test fun ownerNotRunningIsAFailureNotHandled() {
+        assertEquals(
+            ApprovalOutcome.Failed("the chat isn't open where it runs"),
+            approvalFailure(409, """{"error":{"message":"x","code":"approval_owner_unavailable"}}"""),
+        )
+        assertEquals(ApprovalOutcome.AlreadyResolved, approvalFailure(409, """{"error":{"code":"approval_not_pending"}}"""))
     }
 }

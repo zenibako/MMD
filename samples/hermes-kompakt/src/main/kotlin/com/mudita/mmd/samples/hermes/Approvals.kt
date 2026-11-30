@@ -18,6 +18,12 @@ data class ApprovalRequest(
     val summary: String,
     /** The answers Hermes accepts, e.g. once, session, always, deny. */
     val choices: List<String>,
+    /**
+     * Set for a prompt read from `GET /api/sessions/{id}/prompts` (a turn started anywhere,
+     * Desktop or the TUI included), answered at `POST …/prompts/{prompt_id}`; null for one from
+     * this app's own run stream.
+     */
+    val sessionId: String? = null,
 ) {
     /** The ways to approve, in Hermes's order; more than one means "Approve" asks which. */
     val approveChoices: List<String> get() = choices.filter { it != "deny" }.ifEmpty { listOf("once") }
@@ -77,7 +83,9 @@ private val RESOLVED_CODES = setOf("stale_generation", "approval_not_pending", "
 /** Classifies a failed answer: a 409, or a 400/404 naming a closed prompt, means it was already handled. */
 fun approvalFailure(status: Int, body: String): ApprovalOutcome {
     val code = apiErrorCode(body)
-    return if (status == 409 || code in RESOLVED_CODES) {
+    return if (code == "approval_owner_unavailable") {
+        ApprovalOutcome.Failed("the chat isn't open where it runs")
+    } else if (status == 409 || code in RESOLVED_CODES) {
         ApprovalOutcome.AlreadyResolved
     } else {
         ApprovalOutcome.Failed(code ?: "HTTP $status")
@@ -92,7 +100,7 @@ fun approvalOutcomeLine(outcome: ApprovalOutcome, tool: String): String = when (
         "always" -> "Approved $tool always."
         else -> "Approved $tool once."
     }
-    ApprovalOutcome.AlreadyResolved -> "This approval was already answered elsewhere."
+    ApprovalOutcome.AlreadyResolved -> "Already handled."
     is ApprovalOutcome.Failed -> "Couldn't answer: ${outcome.message}. Answer it in another Hermes client."
 }
 
@@ -117,3 +125,38 @@ const val PROFILE_UNKNOWN_CODE = "profile_unknown"
 /** The line for a request refused because the server has no profile named [slug]. */
 fun profileUnknownLine(what: String, slug: String): String =
     "$what. Profile '$slug' isn't on the server; check its name in Settings."
+
+/**
+ * The waiting approvals in a `GET /api/sessions/{id}/prompts` answer, for [sessionId]. Each
+ * carries `prompt_id`, `execution_generation`, `command`, `description` and `choices`; entries
+ * missing an id or a generation can't be answered and are left out.
+ */
+fun parseSessionPrompts(body: JSONObject, sessionId: String): List<ApprovalRequest> {
+    val prompts = body.optJSONArray("prompts") ?: return emptyList()
+    return (0 until prompts.length()).mapNotNull { i ->
+        val p = prompts.optJSONObject(i) ?: return@mapNotNull null
+        val id = p.str("prompt_id")
+        val generation = p.opt("execution_generation").let { (it as? Number)?.toLong() ?: it?.toString()?.toLongOrNull() }
+        if (id.isEmpty() || generation == null) return@mapNotNull null
+        val choices = p.optJSONArray("choices")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+            ?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("once", "deny")
+        val summary = p.str("description", "command").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        ApprovalRequest(
+            runId = "",
+            requestId = id,
+            generation = generation,
+            tool = p.str("tool_name", "tool").ifEmpty { "Command" },
+            summary = summary.ifEmpty { p.str("command") },
+            choices = choices,
+            sessionId = sessionId,
+        )
+    }
+}
+
+/** The body for `POST /api/sessions/{id}/prompts/{prompt_id}`: exactly these two keys. */
+fun sessionPromptBody(request: ApprovalRequest, choice: String): Map<String, Any> =
+    mapOf("execution_generation" to (request.generation ?: 0L), "choice" to choice)
+
+/** Whether [shown] (a session prompt on screen) is still among the server's [pending] ones. */
+fun stillPending(shown: ApprovalRequest, pending: List<ApprovalRequest>): Boolean =
+    pending.any { it.requestId == shown.requestId && it.generation == shown.generation }

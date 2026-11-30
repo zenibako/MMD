@@ -279,6 +279,8 @@ fun MessageBubble(
     sender: String? = null,
     // Draw [text] as Markdown (agent replies); yours stay plain.
     markdown: Boolean = false,
+    // The stock "selected" outline (3.5 dp), e.g. for the message an alert linked to.
+    selected: Boolean = false,
 ) {
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
     val r = 12.dp
@@ -303,7 +305,7 @@ fun MessageBubble(
         Box(
             Modifier
                 .widthIn(max = maxWidth)
-                .border(if (mine) 2.dp else 1.dp, Color.Black, shape)
+                .border(if (selected) 3.5.dp else if (mine) 2.dp else 1.dp, Color.Black, shape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             val body = MaterialTheme.typography.bodyMedium.scaledForMessages()

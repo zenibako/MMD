@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -777,6 +778,32 @@ fun ChatScreen(
     // changed, so a quiet chat costs one small request and no redraw. Paused while this app's
     // own turn is running; stops with the screen off or the app in the background.
     var remoteStatus by remember { mutableStateOf<String?>(null) }
+    // Approvals waiting in this chat for any turn, Desktop and the TUI included
+    // (GET /api/sessions/{id}/prompts). Off for good once the gateway or profile says it
+    // doesn't offer them.
+    var promptsSupported by remember { mutableStateOf(true) }
+    suspend fun checkPrompts() {
+        if (!promptsSupported || sending) return
+        val pending = client.sessionPrompts(sessionId)
+        if (pending == null) {
+            promptsSupported = false
+            return
+        }
+        val shownPrompt = approval
+        if (shownPrompt?.sessionId != null && !stillPending(shownPrompt, pending)) {
+            // Answered elsewhere, or the turn moved on.
+            approval = null
+            approveSheet = false
+            approvalNote = approvalOutcomeLine(ApprovalOutcome.AlreadyResolved, shownPrompt.tool)
+        }
+        if (approval == null && pending.isNotEmpty()) {
+            approval = pending.first()
+            approvalNote = null
+        }
+    }
+    LaunchedEffect(sessionId, historyLoaded) {
+        if (historyLoaded) checkPrompts()
+    }
     LaunchedEffect(sessionId, historyLoaded) {
         if (!historyLoaded) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -788,6 +815,7 @@ fun ChatScreen(
                     lastChange = System.currentTimeMillis()
                     continue
                 }
+                runCatching { checkPrompts() }
                 val newest = runCatching { client.newestMessageId(sessionId) }.getOrNull()
                 val known = messages.lastOrNull { it.id != null }?.id
                 if (newest == null || newest == known) {
@@ -807,6 +835,15 @@ fun ChatScreen(
                 remoteWorking = !endsTurn(merged.lastOrNull { it.kind != MessageKind.SYSTEM })
                 remoteStatus = remoteActivityLine(remoteWorking, 0)
             }
+        }
+    }
+
+    // The linked message stays outlined (3.5 dp, the stock "selected" bubble) until you drag the
+    // list; jumps made by the app itself don't count.
+    var highlightId by remember { mutableStateOf(anchorMessageId) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) highlightId = null
         }
     }
 
@@ -880,6 +917,8 @@ fun ChatScreen(
                                 n.kind == MessageKind.CONVERSATION && n.role == m.role && n.sender == m.sender &&
                                     n.time?.let { localDay(it, zone) } == day
                             } == true,
+                            // The message an alert linked to, outlined until you scroll.
+                            selected = m.id != null && m.id == highlightId,
                             // Another agent's name, once at the start of its run of messages.
                             sender = m.sender?.takeUnless {
                                 shown.getOrNull(i - 1)?.let { p -> p.kind == MessageKind.CONVERSATION && p.sender == m.sender } == true
@@ -913,7 +952,9 @@ fun ChatScreen(
                 SmallOutlinedButton(label) { goToLatest() }
             }
         }
-        (forkStatus ?: working ?: remoteStatus)?.let {
+        // One quiet line for what needs you or what's happening: this app's turn, an approval
+        // waiting (from any surface), or work in another window.
+        (forkStatus ?: working ?: approval?.let { "Waiting for your approval" } ?: remoteStatus)?.let {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -996,7 +1037,7 @@ fun ChatScreen(
                     chatSheet = false
                     goToLatest()
                 }
-                SheetButton("Model: ${selection?.let { if (it.inherited) "Profile default · ${it.model}" else it.model } ?: "…"}") {
+                SheetButton("Model: ${selection?.let { if (it.inherited) "Profile default · ${it.model}" else "Pinned · ${it.model}" } ?: "…"}") {
                     chatSheet = false
                     openModelSheet()
                 }
