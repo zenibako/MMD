@@ -14,7 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,19 +34,45 @@ sealed interface Screen {
     data object Settings : Screen
 }
 
+/** Keeps the current screen across activity recreation (rotation, process death). */
+val ScreenSaver: Saver<Screen, List<String>> = Saver(
+    save = { s ->
+        when (s) {
+            Screen.Sessions -> listOf("sessions")
+            Screen.Settings -> listOf("settings")
+            is Screen.Chat -> listOf("chat", s.sessionId, s.title, s.profileSlug, s.source, s.anchorMessageId.orEmpty())
+        }
+    },
+    restore = { v -> restoreScreen(v) },
+)
+
+/** The screen [saved] by [ScreenSaver]; anything unreadable is the session list. */
+fun restoreScreen(saved: List<String>): Screen = when (saved.firstOrNull()) {
+    "settings" -> Screen.Settings
+    "chat" -> if (saved.size >= 6) {
+        Screen.Chat(saved[1], saved[2], saved[3], saved[4], saved[5].ifEmpty { null })
+    } else {
+        Screen.Sessions
+    }
+    else -> Screen.Sessions
+}
+
+/** A chat link to open, with a fresh [token] each time so tapping the same link twice opens it again. */
+data class PendingLink(val link: ChatLink, val token: Long = System.nanoTime())
+
 class MainActivity : ComponentActivity() {
     // A chat link to open (hermes://chat/<profile>/<session>[#<message>]), e.g. from an ntfy alert.
-    private var link by mutableStateOf<ChatLink?>(null)
+    private var link by mutableStateOf<PendingLink?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        link = intent.dataString?.let(::parseChatLink)
+        link = intent.dataString?.let(::parseChatLink)?.let(::PendingLink)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) link = intent?.dataString?.let(::parseChatLink)
+        if (savedInstanceState == null) link = intent?.dataString?.let(::parseChatLink)?.let(::PendingLink)
         // Pick up profiles pushed by tools/import-profiles.py before reading the settings.
         SettingsStore.importPendingProfiles(this)
         MessageTextSize.load(this)
@@ -64,12 +91,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(start: Screen, link: ChatLink?, onLinkHandled: () -> Unit) {
+private fun App(start: Screen, link: PendingLink?, onLinkHandled: () -> Unit) {
     val context = LocalContext.current
-    var screen by remember { mutableStateOf(start) }
+    var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(start) }
     // Open a linked chat, but only on a profile this phone has a key for.
     LaunchedEffect(link) {
-        val l = link ?: return@LaunchedEffect
+        val l = link?.link ?: return@LaunchedEffect
         val settings = SettingsStore.load(context)
         if (settings.isHermesConfigured && settings.profiles.any { it.slug == l.profile }) {
             screen = Screen.Chat(l.session, "", l.profile, anchorMessageId = l.message)
