@@ -22,3 +22,21 @@ class ScreenStateTest {
         assertNotEquals(PendingLink(link, token = 1), PendingLink(link, token = 2))
     }
 }
+
+class RotationLayoutTest {
+    @Test fun modelListShrinksSideways() {
+        assertEquals(232, modelListCap(564)) // upright Kompakt
+        assertEquals(124, modelListCap(324)) // sideways
+        assertEquals(112, modelListCap(200))
+    }
+}
+
+class PromptsFailureTest {
+    @Test fun onlyNotOfferedIsPermanent() {
+        assertEquals(PromptsResult.Unsupported, promptsFailure(403, "session_prompts_disabled"))
+        assertEquals(PromptsResult.Unsupported, promptsFailure(404, null))
+        assertEquals(PromptsResult.Failed, promptsFailure(404, "not_found"))
+        assertEquals(PromptsResult.Failed, promptsFailure(502, null))
+        assertEquals(PromptsResult.Failed, promptsFailure(403, "permission_denied"))
+    }
+}

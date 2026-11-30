@@ -69,3 +69,10 @@ fun pickerRows(catalog: List<ModelChoice>, current: ModelChoice?): List<ModelCho
     } else {
         listOf(current) + catalog.filterNot { it.model == current.model && it.provider == current.provider }
     }
+
+/**
+ * The model list's height cap in the Model sheet: about three and a half rows (232 dp) upright,
+ * less when the phone is turned sideways (the title, the default row and Cancel need ~200 dp),
+ * but never under two rows.
+ */
+fun modelListCap(screenHeightDp: Int): Int = (screenHeightDp - 200).coerceIn(112, 232)

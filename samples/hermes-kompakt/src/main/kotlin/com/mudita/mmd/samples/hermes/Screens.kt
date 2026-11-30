@@ -794,19 +794,23 @@ fun ChatScreen(
             Log.w("Hermes", "Prompt check failed", e)
             return
         }
-        if (pending == null) {
-            promptsSupported = false
-            return
+        val prompts = when (pending) {
+            PromptsResult.Unsupported -> {
+                promptsSupported = false
+                return
+            }
+            PromptsResult.Failed -> return
+            is PromptsResult.Pending -> pending.prompts
         }
         val shownPrompt = approval
-        if (shownPrompt?.sessionId != null && !stillPending(shownPrompt, pending)) {
+        if (shownPrompt?.sessionId != null && !stillPending(shownPrompt, prompts)) {
             // Answered elsewhere, or the turn moved on.
             approval = null
             approveSheet = false
             approvalNote = approvalOutcomeLine(ApprovalOutcome.AlreadyResolved, shownPrompt.tool)
         }
-        if (approval == null && pending.isNotEmpty()) {
-            approval = pending.first()
+        if (approval == null && prompts.isNotEmpty()) {
+            approval = prompts.first()
             approvalNote = null
         }
     }
@@ -1001,7 +1005,9 @@ fun ChatScreen(
         } else {
             // Typing @… in a chat where mentions route: matching bots, tap to insert.
             val query = if (mentionChat) activeMentionQuery(draft.text, draft.selection.end) else null
-            val suggestions = query?.let { mentionSuggestions(it.prefix, mentionCandidates) }.orEmpty()
+            // Sideways there's room for two suggestions above the keyboard, upright four.
+            val suggestionRows = if (LocalConfiguration.current.screenHeightDp < 480) 2 else 4
+            val suggestions = query?.let { mentionSuggestions(it.prefix, mentionCandidates, suggestionRows) }.orEmpty()
             if (query != null && suggestions.isNotEmpty()) {
                 MentionSuggestions(suggestions) { c ->
                     val (text, cursor) = applyMention(draft.text, query, draft.selection.end, c.handle)
@@ -1089,7 +1095,7 @@ fun ChatScreen(
                     // The cap (about three and a half two-line rows) keeps the whole sheet below
                     // the chat header, so the model line you tapped stays in view.
                     else -> LazyColumnMMD(
-                        Modifier.fillMaxWidth().height(((c.first.size + 1) * 56).coerceIn(56, 232).dp),
+                        Modifier.fillMaxWidth().height(((c.first.size + 1) * 56).coerceIn(56, modelListCap(LocalConfiguration.current.screenHeightDp)).dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         // The gateway's own selection (the inherited default, or the pin) is
@@ -1347,8 +1353,15 @@ internal fun KompaktSheet(
                 .clickable(interactionSource = null, indication = null, onClick = {}),
         ) {
             HorizontalDividerMMD(thickness = 3.dp)
+            // Turned sideways the screen is only ~320 dp tall: the sheet scrolls rather than run
+            // off the bottom, and leaves the top of the screen in view.
+            val maxSheet = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
             Column(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheet)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 TextMMD(

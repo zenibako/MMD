@@ -115,6 +115,9 @@ private fun ServerPage(settings: HermesSettings, onSave: (HermesSettings) -> Uni
             testSeq++
             status = ""
         }
+        if (isCleartextUrl(normalizeUrl(url)) && status.isBlank()) {
+            TextMMD(CLEARTEXT_MESSAGE, style = MaterialTheme.typography.bodyLarge)
+        }
         if (status.isNotBlank()) TextMMD(status, style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.weight(1f)) {
@@ -122,28 +125,21 @@ private fun ServerPage(settings: HermesSettings, onSave: (HermesSettings) -> Uni
                     val seq = ++testSeq
                     // Test exactly what Save would store.
                     val target = normalizeUrl(url)
-                    if (isCleartextUrl(target)) {
-                        status = CLEARTEXT_MESSAGE
-                    } else {
-                        val tested = settings.copy(baseUrl = target)
-                        status = "Testing…"
-                        scope.launch {
-                            val result = HermesClient(tested).healthCheck()
-                            if (seq != testSeq) return@launch
-                            status = if (result == "OK") "Hermes is reachable." else "No answer from Hermes: $result"
-                        }
+                    val warning = if (isCleartextUrl(target)) " $CLEARTEXT_MESSAGE" else ""
+                    val tested = settings.copy(baseUrl = target)
+                    status = "Testing…"
+                    scope.launch {
+                        val result = HermesClient(tested).healthCheck()
+                        if (seq != testSeq) return@launch
+                        status = (if (result == "OK") "Hermes is reachable." else "No answer from Hermes: $result") + warning
                     }
                 }
             }
             Box(Modifier.weight(1f)) {
                 SheetButton("Save", filled = true) {
-                    val target = normalizeUrl(url)
-                    if (isCleartextUrl(target)) {
-                        status = CLEARTEXT_MESSAGE
-                    } else {
-                        onSave(settings.copy(baseUrl = target))
-                        onBack()
-                    }
+                    // http:// is allowed (LAN servers); the warning shows under the field while typing.
+                    onSave(settings.copy(baseUrl = normalizeUrl(url)))
+                    onBack()
                 }
             }
         }

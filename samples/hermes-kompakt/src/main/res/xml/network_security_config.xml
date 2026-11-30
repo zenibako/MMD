@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http:// is allowed so a Hermes server on the LAN works; Settings warns that the
+     API key then travels unencrypted. https:// (Tailscale serve, a TLS proxy) is preferred. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

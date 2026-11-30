@@ -160,3 +160,26 @@ fun sessionPromptBody(request: ApprovalRequest, choice: String): Map<String, Any
 /** Whether [shown] (a session prompt on screen) is still among the server's [pending] ones. */
 fun stillPending(shown: ApprovalRequest, pending: List<ApprovalRequest>): Boolean =
     pending.any { it.requestId == shown.requestId && it.generation == shown.generation }
+
+/** What a waiting-approvals check found. */
+sealed interface PromptsResult {
+    data class Pending(val prompts: List<ApprovalRequest>) : PromptsResult
+
+    /** The gateway or profile doesn't offer the API: stop asking for this chat. */
+    data object Unsupported : PromptsResult
+
+    /** A transient failure (network, 5xx, …): try again on the next check. */
+    data object Failed : PromptsResult
+}
+
+/**
+ * Classifies a refused prompts request: 404 (no such route on an older gateway) and 403
+ * `session_prompts_disabled` mean "not offered"; anything else, a 502 while the gateway
+ * restarts included, is temporary.
+ */
+fun promptsFailure(status: Int, code: String?): PromptsResult =
+    if (status == 404 && code != "not_found" || (status == 403 && code == "session_prompts_disabled")) {
+        PromptsResult.Unsupported
+    } else {
+        PromptsResult.Failed
+    }
