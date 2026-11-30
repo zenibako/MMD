@@ -1031,10 +1031,13 @@ fun ChatScreen(
                     // The cap (about three and a half two-line rows) keeps the whole sheet below
                     // the chat header, so the model line you tapped stays in view.
                     else -> LazyColumnMMD(
-                        Modifier.fillMaxWidth().height((c.first.size * 56).coerceIn(56, 232).dp),
+                        Modifier.fillMaxWidth().height(((c.first.size + 1) * 56).coerceIn(56, 232).dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(c.first) { m ->
+                        // The gateway's own selection (the inherited default, or the pin) is
+                        // always offered, also when the catalog doesn't list that route.
+                        val sel = selection?.let { ModelChoice(it.provider, it.model) }
+                        items(pickerRows(c.first, sel)) { m ->
                             Box(Modifier.padding(end = 4.dp)) {
                                 ChoiceButton(m.label, selected = isSelectedRow(m, selection)) { chooseModel(m) }
                             }
