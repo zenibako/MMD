@@ -150,7 +150,10 @@ fun SessionsScreen(
             runCatching { c.createSession() }
                 .onSuccess { if (c === currentClient) onOpen(it, "", c.profile.slug, "api_server") }
                 // An error from a profile we've since left belongs to that profile, not this list.
-                .onFailure { if (c === currentClient) status = connectionError("Couldn't start a session", it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    if (c === currentClient) status = connectionError("Couldn't start a session", it)
+                }
         }
     }
 
@@ -166,7 +169,10 @@ fun SessionsScreen(
         scope.launch {
             runCatching { c.deleteSession(s.id) }
                 .onSuccess { if (c === currentClient) refresh() }
-                .onFailure { if (c === currentClient) status = connectionError("Couldn't delete the session", it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    if (c === currentClient) status = connectionError("Couldn't delete the session", it)
+                }
         }
     }
 
@@ -175,7 +181,10 @@ fun SessionsScreen(
         scope.launch {
             runCatching { c.setPinned(s.id, pinned) }
                 .onSuccess { if (c === currentClient) refresh() }
-                .onFailure { if (c === currentClient) status = connectionError("Couldn't update the pin", it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    if (c === currentClient) status = connectionError("Couldn't update the pin", it)
+                }
         }
     }
 

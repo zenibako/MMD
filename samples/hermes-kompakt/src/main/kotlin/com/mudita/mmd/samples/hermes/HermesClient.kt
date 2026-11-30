@@ -142,8 +142,7 @@ class HermesClient(
                 title = o.str("title", "name"),
                 updated = o.str("updated_at", "last_active", "last_activity", "created_at"),
                 source = o.str("source", "platform"),
-                preview = o.str("preview", "last_message", "snippet", "summary")
-                    .ifBlank { o.optJSONObject("last_message")?.let { contentText(it.opt("content")) }.orEmpty() },
+                preview = sessionPreview(o),
                 pinned = o.optBoolean("pinned", false),
             )
         }.filter { it.id.isNotBlank() }
@@ -456,6 +455,25 @@ internal fun toolCallNames(calls: Any?): List<String> = when (calls) {
     is JSONArray -> calls.objects().map { c -> c.optJSONObject("function")?.str("name").orEmpty().ifBlank { c.str("name") } }
     else -> emptyList()
 }.filter { it.isNotBlank() }
+
+/**
+ * The list row's preview line: the first of `preview`, `last_message`, `snippet`, `summary`
+ * that has text. `last_message` may be a message object (`{role, content, …}`), or that object
+ * serialized as a string; either way its content text is shown, never the raw JSON.
+ */
+internal fun sessionPreview(o: JSONObject): String =
+    listOf("preview", "last_message", "snippet", "summary").firstNotNullOfOrNull { k ->
+        previewText(o.opt(k)).trim().ifEmpty { null }
+    }.orEmpty()
+
+private fun previewText(value: Any?): String = when (value) {
+    is JSONObject -> contentText(value.opt("content")).ifEmpty { value.str("text") }
+    is JSONArray -> contentText(value)
+    is String -> value.trimStart().let { t ->
+        if (t.startsWith("{")) runCatching { previewText(JSONObject(t)) }.getOrDefault(value) else value
+    }
+    else -> ""
+}
 
 internal fun contentText(content: Any?): String = when (content) {
     is String -> content

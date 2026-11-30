@@ -30,3 +30,22 @@ class SessionListTest {
         assertEquals("Fix the boiler", sessionTitleOrPlaceholder("Fix the boiler"))
     }
 }
+
+class SessionPreviewTest {
+    private fun p(json: String) = sessionPreview(org.json.JSONObject(json))
+
+    @Test fun aLastMessageObjectShowsItsContentNotJson() {
+        assertEquals("Done, see the report.", p("""{"last_message":{"role":"assistant","content":"Done, see the report."}}"""))
+        assertEquals("Hi there", p("""{"last_message":{"role":"user","content":[{"type":"text","text":"Hi "},{"type":"text","text":"there"}]}}"""))
+    }
+
+    @Test fun aLastMessageSerializedAsAStringIsReadToo() =
+        assertEquals("Hello", p("""{"last_message":"{\"role\":\"user\",\"content\":\"Hello\"}"}"""))
+
+    @Test fun plainStringsAndOtherKeysStillWork() {
+        assertEquals("Plain text", p("""{"last_message":"Plain text"}"""))
+        assertEquals("From preview", p("""{"preview":"From preview","last_message":{"content":"x"}}"""))
+        assertEquals("Summary", p("""{"last_message":{"role":"tool","content":""},"summary":"Summary"}"""))
+        assertEquals("", p("""{"title":"t"}"""))
+    }
+}
