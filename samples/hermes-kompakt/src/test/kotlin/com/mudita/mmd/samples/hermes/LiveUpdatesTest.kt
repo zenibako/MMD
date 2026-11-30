@@ -55,3 +55,13 @@ class MergeLatestTest {
         assertFalse(endsTurn(null))
     }
 }
+
+class NewBelowTest {
+    @Test fun onlyGrowthPastWhatWasSeen() {
+        assertFalse(hasNewBelow(followBottom = false, previousRows = 0, rows = 40, liveGrew = false)) // first load / restore
+        assertTrue(hasNewBelow(followBottom = false, previousRows = 40, rows = 41, liveGrew = false))
+        assertFalse(hasNewBelow(followBottom = false, previousRows = 40, rows = 38, liveGrew = false)) // rows hidden
+        assertFalse(hasNewBelow(followBottom = true, previousRows = 40, rows = 41, liveGrew = false))
+        assertTrue(hasNewBelow(followBottom = false, previousRows = 40, rows = 40, liveGrew = true))
+    }
+}

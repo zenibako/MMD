@@ -41,3 +41,10 @@ fun endsTurn(newest: ChatMessage?): Boolean =
 /** The status line for activity from elsewhere, or null when there's none to show. */
 fun remoteActivityLine(working: Boolean, quietForMs: Long): String? =
     if (working && quietForMs < REMOTE_ACTIVITY_TIMEOUT_MS) "Working in another window…" else null
+
+/**
+ * Whether to show "New reply ↓": you're scrolled up and the chat gained rows beyond the ones
+ * already seen ([previousRows], 0 before the first load), or a streaming reply grew.
+ */
+fun hasNewBelow(followBottom: Boolean, previousRows: Int, rows: Int, liveGrew: Boolean): Boolean =
+    !followBottom && previousRows > 0 && (rows > previousRows || liveGrew)

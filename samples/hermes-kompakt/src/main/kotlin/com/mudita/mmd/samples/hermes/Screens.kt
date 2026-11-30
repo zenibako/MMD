@@ -481,8 +481,10 @@ fun ChatScreen(
                 throw e
             } catch (e: Exception) {
                 ApprovalOutcome.Failed(connectionError("no answer from Hermes", e))
+            } finally {
+                // Also when the chat is left mid-request, so a reopened card isn't stuck disabled.
+                answering = false
             }
-            answering = false
             approvalNote = approvalOutcomeLine(outcome, request.tool)
             // Keep the card on a failure, so you can try again or answer elsewhere.
             if (outcome !is ApprovalOutcome.Failed && approval == request) {
@@ -716,7 +718,13 @@ fun ChatScreen(
     // Something new landed below while you were reading further up.
     var unseenBelow by remember { mutableStateOf(false) }
     LaunchedEffect(followBottom) { if (followBottom) unseenBelow = false }
-    LaunchedEffect(rowCount, live?.length) { if (!followBottom && rowCount > 0) unseenBelow = true }
+    // Only rows that weren't there before count as new: not the first load, not restoring
+    // your place, not a toggle that hides rows.
+    var seenRows by remember { mutableStateOf(0) }
+    LaunchedEffect(rowCount, live?.length) {
+        if (hasNewBelow(followBottom, previousRows = seenRows, rows = rowCount, liveGrew = live != null && seenRows > 0)) unseenBelow = true
+        if (rowCount > seenRows || followBottom) seenRows = rowCount
+    }
 
     fun goToLatest() {
         followBottom = true
