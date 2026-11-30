@@ -436,7 +436,7 @@ fun ChatScreen(
         catalogError = null
         scope.launch {
             runCatching { client.modelOptions() }
-                .onSuccess { (providers, default) -> catalog = modelChoices(providers) to default }
+                .onSuccess { (providers, default) -> catalog = pickerRows(modelChoices(providers), default) to default }
                 .onFailure { if (it !is CancellationException) catalogError = connectionError("Couldn't load models", it) }
             catalogLoading = false
         }

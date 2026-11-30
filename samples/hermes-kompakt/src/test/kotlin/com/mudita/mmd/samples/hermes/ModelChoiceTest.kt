@@ -62,3 +62,17 @@ class LockTargetTest {
 
     @Test fun profileDefaultWithoutAKnownDefaultHasNoTarget() = assertNull(lockTarget(null, null))
 }
+
+class PickerRowsTest {
+    private val route = ModelChoice("moa", "researcher")
+    private val kimi = ModelChoice("opencode-go", "kimi-k3")
+
+    @Test fun defaultRouteMissingFromTheCatalogComesFirst() {
+        assertEquals(listOf(route, kimi), pickerRows(listOf(kimi), route))
+    }
+
+    @Test fun listedOrUnknownDefaultLeavesTheCatalog() {
+        assertEquals(listOf(kimi), pickerRows(listOf(kimi), kimi))
+        assertEquals(listOf(kimi), pickerRows(listOf(kimi), null))
+    }
+}

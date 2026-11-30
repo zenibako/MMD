@@ -56,3 +56,15 @@ fun sessionModelKey(baseUrl: String, profileSlug: String, sessionId: String): St
  * Granite and an inherited Granite stay distinguishable.
  */
 fun isCurrentChoice(row: ModelChoice?, pinned: ModelChoice?): Boolean = row == pinned
+
+/**
+ * The picker's model rows: the profile's default model first when the catalog doesn't list it
+ * (a route such as `researcher` on `moa`), so a chat can be pinned to today's default, then the
+ * catalog. Pinning that row is a pin like any other: it won't follow later default changes.
+ */
+fun pickerRows(catalog: List<ModelChoice>, profileDefault: ModelChoice?): List<ModelChoice> =
+    if (profileDefault == null || catalog.any { it.model == profileDefault.model && it.provider == profileDefault.provider }) {
+        catalog
+    } else {
+        listOf(profileDefault) + catalog
+    }
