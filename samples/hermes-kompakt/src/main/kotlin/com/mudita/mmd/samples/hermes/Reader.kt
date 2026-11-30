@@ -37,7 +37,14 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val markdown = message.role != "user"
     val blocks = remember(message.text) {
-        if (markdown) parseMarkdown(message.text) else splitParagraphs(message.text).map { MdBlock.Paragraph(listOf(MdSpan(it))) }
+        if (markdown) {
+            parseMarkdown(message.text)
+        } else {
+            // Yours: plain paragraphs, after the quoted message if it's a reply.
+            val (quote, rest) = splitReply(message.text)
+            listOfNotNull(quote?.let { MdBlock.Quote(listOf(MdSpan(it))) }) +
+                splitParagraphs(rest).map { MdBlock.Paragraph(listOf(MdSpan(it))) }
+        }
     }
     val state = rememberLazyListState()
     VolumeKeysPage(state)
@@ -64,7 +71,11 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
         ) {
             items(blocks) { b ->
                 Box(Modifier.fillMaxWidth()) {
-                    if (markdown) MarkdownBlock(b, style) else TextMMD(withBoldMentions((b as MdBlock.Paragraph).spans.first().text), style = style)
+                    when {
+                        markdown -> MarkdownBlock(b, style)
+                        b is MdBlock.Quote -> ReplyQuote(b.spans.first().text, style)
+                        else -> TextMMD(withBoldMentions((b as MdBlock.Paragraph).spans.first().text), style = style)
+                    }
                 }
             }
         }

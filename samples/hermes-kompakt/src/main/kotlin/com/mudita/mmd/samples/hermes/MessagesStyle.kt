@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.mudita.mmd.samples.hermes
 
 import androidx.compose.ui.graphics.vector.path
@@ -10,6 +12,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -293,6 +301,8 @@ fun MessageBubble(
     selected: Boolean = false,
     // Set: a long message shows its opening and "Read more ›"; tapping it calls this.
     onReadMore: (() -> Unit)? = null,
+    // Set: a long press opens the message's actions (Reply, Edit and resend).
+    onLongPress: (() -> Unit)? = null,
 ) {
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
     val r = 12.dp
@@ -321,12 +331,31 @@ fun MessageBubble(
             Modifier
                 .widthIn(max = maxWidth)
                 .border(if (selected) 3.5.dp else if (mine) 2.dp else 1.dp, Color.Black, shape)
-                .then(if (preview.truncated && onReadMore != null) Modifier.clickable(onClickLabel = "Read the whole message", onClick = onReadMore) else Modifier)
+                .then(
+                    when {
+                        onLongPress != null -> Modifier.combinedClickable(
+                            onClickLabel = if (preview.truncated && onReadMore != null) "Read the whole message" else null,
+                            onLongClickLabel = "Message actions",
+                            onLongClick = onLongPress,
+                            onClick = { if (preview.truncated) onReadMore?.invoke() },
+                        )
+                        preview.truncated && onReadMore != null ->
+                            Modifier.clickable(onClickLabel = "Read the whole message", onClick = onReadMore)
+                        else -> Modifier
+                    },
+                )
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             val body = MaterialTheme.typography.bodyMedium.scaledForMessages()
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (markdown) MarkdownText(preview.text, body) else TextMMD(withBoldMentions(preview.text), style = body)
+                if (markdown) {
+                    MarkdownText(preview.text, body)
+                } else {
+                    // A reply: the quoted message first, italic beside a bar, then yours.
+                    val (quote, rest) = splitReply(preview.text)
+                    if (quote != null) ReplyQuote(quote, body)
+                    TextMMD(withBoldMentions(rest), style = body)
+                }
                 if (preview.truncated) {
                     TextMMD("Read more ›", style = MaterialTheme.typography.labelMedium.scaledForMessages())
                 }
@@ -335,6 +364,15 @@ fun MessageBubble(
         if (!time.isNullOrBlank()) {
             TextMMD(time, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/** The quoted message at the top of a reply: italic, after a 2 dp bar, as a Markdown quote. */
+@Composable
+fun ReplyQuote(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    Row(modifier.height(IntrinsicSize.Min)) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(Color.Black))
+        TextMMD(text, modifier = Modifier.padding(start = 8.dp), style = style.copy(fontStyle = FontStyle.Italic))
     }
 }
 

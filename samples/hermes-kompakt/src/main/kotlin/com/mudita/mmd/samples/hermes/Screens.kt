@@ -385,6 +385,12 @@ fun ChatScreen(
         mutableStateOf(TextFieldValue(saved, TextRange(saved.length)))
     }
     var working by remember { mutableStateOf<String?>("Loading…") }
+    // The message you're answering; sent quoted above yours (Hermes has no threads).
+    var replyTo by remember { mutableStateOf<ChatMessage?>(null) }
+    // The message whose long-press actions are open.
+    var messageSheet by remember { mutableStateOf<ChatMessage?>(null) }
+
+    fun authorOf(m: ChatMessage): String = m.sender ?: if (m.role == "user") "You" else profileName
 
     // Explicit flags rather than the status text, which changes while a turn runs.
     var historyLoaded by remember { mutableStateOf(false) }
@@ -677,7 +683,10 @@ fun ChatScreen(
             SlashCommand.NEW -> scope.launch {
                 runCatching { client.createSession() }
                     .onSuccess { onOpenSession(it, "") }
-                    .onFailure { commandNote = connectionError("Couldn't start a chat", it) }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        commandNote = connectionError("Couldn't start a chat", it)
+                    }
             }
             SlashCommand.TITLE -> if (input.arg.isBlank()) {
                 commandNote = "Type a name after /title."
@@ -688,14 +697,20 @@ fun ChatScreen(
                             shownTitle = input.arg
                             commandNote = "Renamed."
                         }
-                        .onFailure { commandNote = connectionError("Couldn't rename", it) }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            commandNote = connectionError("Couldn't rename", it)
+                        }
                 }
             }
             SlashCommand.PIN, SlashCommand.UNPIN -> scope.launch {
                 val pin = input.command == SlashCommand.PIN
                 runCatching { client.setPinned(sessionId, pin) }
                     .onSuccess { commandNote = if (pin) "Pinned to the top of the list." else "Unpinned." }
-                    .onFailure { commandNote = connectionError("Couldn't change the pin", it) }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        commandNote = connectionError("Couldn't change the pin", it)
+                    }
             }
         }
     }
@@ -722,8 +737,10 @@ fun ChatScreen(
         focusManager.clearFocus()
         draft = TextFieldValue("")
         SettingsStore.setDraft(context, modelKey, "")
-        messages.add(ChatMessage("user", text, System.currentTimeMillis()))
-        runTurn(text)
+        val outgoing = replyTo?.let { withReply(it.text, text) } ?: text
+        replyTo = null
+        messages.add(ChatMessage("user", outgoing, System.currentTimeMillis()))
+        runTurn(outgoing)
     }
 
     // Sends the failed message again to this session; your message stays where it is. Checks
@@ -1021,6 +1038,8 @@ fun ChatScreen(
                             selected = m.id != null && m.id == highlightId,
                             // A long message shows its opening; a tap reads it all.
                             onReadMore = { readerMessage = m },
+                            // Long press: Reply, or Edit and resend for yours (not in read-only chats).
+                            onLongPress = if (readOnly) null else ({ messageSheet = m }),
                             // Another agent's name, once at the start of its run of messages.
                             sender = m.sender?.takeUnless {
                                 shown.getOrNull(i - 1)?.let { p -> p.kind == MessageKind.CONVERSATION && p.sender == m.sender } == true
@@ -1124,6 +1143,9 @@ fun ChatScreen(
             mentionWarning?.let { warning ->
                 MentionWarningLine(warning, onSendAnyway = { send(force = true) }, onEdit = { mentionWarning = null })
             }
+            replyTo?.let { m ->
+                ReplyingLine(replyingLine(authorOf(m), m.text)) { replyTo = null }
+            }
             // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
             // the send button) sends. Hidden while mention suggestions use the space.
             if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
@@ -1183,11 +1205,34 @@ fun ChatScreen(
                 }
             }
         }
+        messageSheet?.let { m ->
+            KompaktSheet(authorOf(m), onDismiss = { messageSheet = null }) {
+                SheetButton("Reply") {
+                    messageSheet = null
+                    replyTo = m
+                    runCatching { messageFocus.requestFocus() }
+                }
+                // Only your newest message, and not while a turn runs. Hermes's API can't change a
+                // sent message: this puts its text back in the field to send again as a new one
+                // (a reply's quote is dropped).
+                val newestMine = messages.lastOrNull { it.role == "user" && it.kind == MessageKind.CONVERSATION }
+                if (m.role == "user" && m === newestMine && !sending) {
+                    SheetButton("Edit and resend") {
+                        messageSheet = null
+                        val text = splitReply(m.text).second
+                        draft = TextFieldValue(text, TextRange(text.length))
+                        SettingsStore.setDraft(context, modelKey, text)
+                        commandNote = "Sends as a new message; the original stays."
+                        runCatching { messageFocus.requestFocus() }
+                    }
+                }
+            }
+        }
         readerMessage?.let { m ->
             MessageReader(
                 message = m,
                 label = listOfNotNull(
-                    m.sender ?: if (m.role == "user") "You" else profileName,
+                    authorOf(m),
                     m.time?.let { timeOfDayLabel(it, java.time.ZoneId.systemDefault(), java.util.Locale.getDefault(), android.text.format.DateFormat.is24HourFormat(context)) },
                 ).joinToString(" · "),
                 onClose = { readerMessage = null },
@@ -1369,6 +1414,24 @@ private fun MentionSuggestions(suggestions: List<MentionCandidate>, prefix: Stri
 }
 
 /** A held send: one line on what's wrong with a mention, then Edit and Send anyway. */
+@Composable
+private fun ReplyingLine(text: String, onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextMMD(
+            text,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        SmallOutlinedButton("Cancel") { onCancel() }
+    }
+}
+
 @Composable
 private fun MentionWarningLine(text: String, onSendAnyway: () -> Unit, onEdit: () -> Unit) {
     Column(
