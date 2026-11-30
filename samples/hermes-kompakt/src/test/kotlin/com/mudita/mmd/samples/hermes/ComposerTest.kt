@@ -27,3 +27,19 @@ class HardwareStartTest {
     }
 
 }
+
+class VolumePagingTest {
+    @Test fun theTopViewGetsTheKeys() {
+        val got = mutableListOf<String>()
+        val list: (Int) -> Unit = { got += "list $it" }
+        val reader: (Int) -> Unit = { got += "reader $it" }
+        VolumePaging.push(list)
+        VolumePaging.push(reader)
+        assertEquals(true, VolumePaging.page(1))
+        VolumePaging.remove(reader)
+        VolumePaging.page(-1)
+        VolumePaging.remove(list)
+        assertEquals(false, VolumePaging.page(1))
+        assertEquals(listOf("reader 1", "list -1"), got)
+    }
+}

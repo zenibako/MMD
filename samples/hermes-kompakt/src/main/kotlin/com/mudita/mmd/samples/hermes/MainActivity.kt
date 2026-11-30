@@ -67,6 +67,20 @@ class MainActivity : ComponentActivity() {
 
     // A hardware key while no text field has focus starts a message in the open chat.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Volume up/down page the list or reader on screen; with nothing to page they change the
+        // volume as usual. The key-up is swallowed too, so the volume doesn't move.
+        val volume = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> -1
+            KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+            else -> 0
+        }
+        if (volume != 0) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (VolumePaging.page(volume)) return true
+            } else if (VolumePaging.hasPager()) {
+                return true
+            }
+        }
         val handler = HardwareKeys.startTyping
         if (handler != null && event.action == KeyEvent.ACTION_DOWN && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
             val ch = startsMessage(event.unicodeChar)

@@ -37,3 +37,28 @@ fun appendTyped(text: String, ch: Char): Pair<String, Int> = (text + ch).let { i
 /** The character a hardware key types, if it's one that should start a message. */
 fun startsMessage(unicodeChar: Int): Char? =
     unicodeChar.takeIf { it > 0 }?.toChar()?.takeIf { !it.isISOControl() }
+
+/**
+ * Volume up/down page the scrollable view on top: the reader over a chat, else the chat, else
+ * the session list. Each registers while shown; the most recent one gets the keys.
+ */
+object VolumePaging {
+    private val pagers = mutableListOf<(Int) -> Unit>()
+
+    fun push(pager: (Int) -> Unit) {
+        pagers += pager
+    }
+
+    fun remove(pager: (Int) -> Unit) {
+        pagers.remove(pager)
+    }
+
+    fun hasPager(): Boolean = pagers.isNotEmpty()
+
+    /** Pages the top view by [direction] (-1 up, 1 down); false when nothing pages, so the volume changes. */
+    fun page(direction: Int): Boolean {
+        val top = pagers.lastOrNull() ?: return false
+        top(direction)
+        return true
+    }
+}

@@ -206,7 +206,9 @@ fun SessionsScreen(
                 PrimaryBarIcon("New session") { newSession() }
             }
             if (status.isNotBlank()) TextMMD(status, modifier = Modifier.padding(16.dp))
-            LazyColumnMMD(Modifier.fillMaxSize()) {
+            val sessionsState = rememberLazyListState()
+            VolumeKeysPage(sessionsState)
+            LazyColumnMMD(Modifier.fillMaxSize(), state = sessionsState) {
                 items(filterSessions(sessions, hiddenGroups), key = { it.id }) { s ->
                     // Messages-list row: bold name on one line, date at the right, then one line of
                     // preview (Hermes's preview, else the source), flagged when read-only.
@@ -729,6 +731,7 @@ fun ChatScreen(
     // the very end of the latest message; later messages keep following the bottom only while
     // the reader is there, so scrolling up to read isn't undone when a reply arrives.
     val listState = rememberLazyListState()
+    VolumeKeysPage(listState)
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (!scrolling) followBottom = !listState.canScrollForward

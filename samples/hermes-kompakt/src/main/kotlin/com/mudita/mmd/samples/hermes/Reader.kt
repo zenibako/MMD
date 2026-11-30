@@ -16,6 +16,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mudita.mmd.components.lazy.LazyColumnMMD
@@ -35,6 +40,7 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
         if (markdown) parseMarkdown(message.text) else splitParagraphs(message.text).map { MdBlock.Paragraph(listOf(MdSpan(it))) }
     }
     val state = rememberLazyListState()
+    VolumeKeysPage(state)
     // After any scroll settles: a paragraph that starts above the page but fits on one moves
     // to the top, so it's read whole. No animation; one redraw.
     LaunchedEffect(state) {
@@ -70,3 +76,23 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
  * begins above the page ([offsetPx] < 0) and fits on one ([sizePx] ≤ [viewportPx]).
  */
 fun pageStartFor(offsetPx: Int, sizePx: Int, viewportPx: Int): Boolean = offsetPx < 0 && sizePx <= viewportPx
+
+/**
+ * Lets volume up/down page [state] by most of a screen while this is shown (see [VolumePaging]).
+ * No animation: one jump, one redraw.
+ */
+@Composable
+fun VolumeKeysPage(state: LazyListState) {
+    val scope = rememberCoroutineScope()
+    DisposableEffect(state) {
+        val pager: (Int) -> Unit = { direction ->
+            scope.launch {
+                val info = state.layoutInfo
+                val viewport = info.viewportEndOffset - info.viewportStartOffset
+                state.scrollBy(direction * viewport * 0.9f)
+            }
+        }
+        VolumePaging.push(pager)
+        onDispose { VolumePaging.remove(pager) }
+    }
+}
