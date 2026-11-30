@@ -23,6 +23,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalTextToolbar
 import com.mudita.mmd.components.lazy.LazyColumnMMD
 import com.mudita.mmd.components.text.TextMMD
 
@@ -33,7 +37,14 @@ import com.mudita.mmd.components.text.TextMMD
  * pages through as is). Back closes it.
  */
 @Composable
-fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
+fun MessageReader(
+    message: ChatMessage,
+    label: String,
+    onClose: () -> Unit,
+    // Set (a chat you can write in): selecting text offers Reply and Add to chat with Copy.
+    onReplyWith: ((String) -> Unit)? = null,
+    onAddToChat: ((String) -> Unit)? = null,
+) {
     BackHandler(onBack = onClose)
     val markdown = message.role != "user"
     val blocks = remember(message.text) {
@@ -62,8 +73,14 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.White)) {
         MessagesTopBar(label = label, title = "Message", onBack = onClose)
         val style = MaterialTheme.typography.bodyMedium.scaledForReader()
+        // Long-press a word to select; the handles widen it. The menu replaces the system one.
+        val clipboard = LocalClipboardManager.current
+        val toolbar = remember(clipboard) { ReaderTextToolbar(clipboard) }
+        val canAct = onReplyWith != null && onAddToChat != null
+        CompositionLocalProvider(LocalTextToolbar provides if (canAct) toolbar else LocalTextToolbar.current) {
+            SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumnMMD(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.fillMaxSize(),
             state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -79,6 +96,9 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
                 }
             }
         }
+            }
+        }
+        if (canAct) ReaderSelectionMenu(toolbar, onReply = onReplyWith!!, onAddToChat = onAddToChat!!)
     }
 }
 

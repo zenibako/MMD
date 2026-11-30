@@ -1236,6 +1236,19 @@ fun ChatScreen(
                     m.time?.let { timeOfDayLabel(it, java.time.ZoneId.systemDefault(), java.util.Locale.getDefault(), android.text.format.DateFormat.is24HourFormat(context)) },
                 ).joinToString(" · "),
                 onClose = { readerMessage = null },
+                // A selection: Reply quotes just that part; Add to chat puts it in the field.
+                onReplyWith = if (readOnly) null else ({ selected ->
+                    readerMessage = null
+                    replyTo = m.copy(text = selected)
+                    runCatching { messageFocus.requestFocus() }
+                }),
+                onAddToChat = if (readOnly) null else ({ selected ->
+                    readerMessage = null
+                    val (text, cursor) = addToDraft(draft.text, draft.selection.end, selected)
+                    draft = TextFieldValue(text, TextRange(cursor))
+                    SettingsStore.setDraft(context, modelKey, text)
+                    runCatching { messageFocus.requestFocus() }
+                }),
             )
         }
         if (chatSheet) {
