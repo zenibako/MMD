@@ -26,8 +26,4 @@ class HardwareStartTest {
         assertEquals("Draft h" to 7, appendTyped("Draft ", 'h'))
     }
 
-    @Test fun topOfMessageOnlyWhenItsStartIsOffScreen() {
-        assertEquals(false, showTopOfMessage(0, 64))
-        assertEquals(true, showTopOfMessage(300, 64))
-    }
 }

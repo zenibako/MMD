@@ -44,27 +44,31 @@ import com.mudita.mmd.components.text.TextMMD
 fun MarkdownText(text: String, style: TextStyle) {
     val blocks = remember(text) { parseMarkdown(text) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (block in blocks) {
-            when (block) {
-                is MdBlock.Paragraph -> TextMMD(annotate(block.spans), style = style)
-                is MdBlock.Heading -> TextMMD(
-                    annotate(block.spans),
-                    style = style.scaledBy(headingScale(block.level)).copy(fontWeight = FontWeight.Black),
-                )
-                is MdBlock.ListItem -> Row {
-                    Spacer(Modifier.width((block.depth * 16).dp))
-                    TextMMD(block.marker, modifier = Modifier.width(if (block.marker == "•") 16.dp else 26.dp), style = style)
-                    TextMMD(annotate(block.spans), modifier = Modifier.weight(1f, fill = false), style = style)
-                }
-                is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(2.dp).fillMaxHeight().background(Color.Black))
-                    TextMMD(annotate(block.spans), modifier = Modifier.padding(start = 8.dp), style = style.copy(fontStyle = FontStyle.Italic))
-                }
-                is MdBlock.Code -> CodeBox(block.text, style)
-                is MdBlock.Table -> CodeBox(tableText(block.rows), style)
-                MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
-            }
+        for (block in blocks) MarkdownBlock(block, style)
+    }
+}
+
+/** One Markdown block, as [MarkdownText] draws it; the reader lays these out one per row. */
+@Composable
+fun MarkdownBlock(block: MdBlock, style: TextStyle) {
+    when (block) {
+        is MdBlock.Paragraph -> TextMMD(annotate(block.spans), style = style)
+        is MdBlock.Heading -> TextMMD(
+            annotate(block.spans),
+            style = style.scaledBy(headingScale(block.level)).copy(fontWeight = FontWeight.Black),
+        )
+        is MdBlock.ListItem -> Row {
+            Spacer(Modifier.width((block.depth * 16).dp))
+            TextMMD(block.marker, modifier = Modifier.width(if (block.marker == "•") 16.dp else 26.dp), style = style)
+            TextMMD(annotate(block.spans), modifier = Modifier.weight(1f, fill = false), style = style)
         }
+        is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(Color.Black))
+            TextMMD(annotate(block.spans), modifier = Modifier.padding(start = 8.dp), style = style.copy(fontStyle = FontStyle.Italic))
+        }
+        is MdBlock.Code -> CodeBox(block.text, style)
+        is MdBlock.Table -> CodeBox(tableText(block.rows), style)
+        MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
     }
 }
 

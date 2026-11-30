@@ -49,8 +49,3 @@ fun remoteActivityLine(working: Boolean, quietForMs: Long): String? =
 fun hasNewBelow(followBottom: Boolean, previousRows: Int, rows: Int, liveGrew: Boolean): Boolean =
     !followBottom && previousRows > 0 && (rows > previousRows || liveGrew)
 
-/**
- * Whether to offer "↑ Top of message": the message at the top of the screen starts above it by
- * more than [thresholdPx] (a long reply read from its end, as chats open).
- */
-fun showTopOfMessage(firstItemScrolledPx: Int, thresholdPx: Int): Boolean = firstItemScrolledPx > thresholdPx

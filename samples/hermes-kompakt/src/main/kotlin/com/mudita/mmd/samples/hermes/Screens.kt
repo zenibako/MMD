@@ -12,7 +12,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import com.mudita.mmd.components.menus.DropdownMenuItemMMD
 import com.mudita.mmd.components.menus.DropdownMenuMMD
@@ -60,7 +59,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -873,6 +871,9 @@ fun ChatScreen(
         }
     }
 
+    // A long message opened in full ("Read more ›"); null shows the chat.
+    var readerMessage by remember { mutableStateOf<ChatMessage?>(null) }
+
     // The linked message stays outlined (3.5 dp, the stock "selected" bubble) until you drag the
     // list; jumps made by the app itself don't count.
     var highlightId by remember { mutableStateOf(anchorMessageId) }
@@ -954,6 +955,8 @@ fun ChatScreen(
                             } == true,
                             // The message an alert linked to, outlined until you scroll.
                             selected = m.id != null && m.id == highlightId,
+                            // A long message shows its opening; a tap reads it all.
+                            onReadMore = { readerMessage = m },
                             // Another agent's name, once at the start of its run of messages.
                             sender = m.sender?.takeUnless {
                                 shown.getOrNull(i - 1)?.let { p -> p.kind == MessageKind.CONVERSATION && p.sender == m.sender } == true
@@ -982,27 +985,9 @@ fun ChatScreen(
                 item(key = "failure") { FailureLine(line, retryEnabled = !sending) { retry() } }
             }
         }
-        // A long message whose start has scrolled off the top gets "↑ Top of message" (jumps to
-        // its first line); "Latest ↓" / "New reply ↓" sits at the right as before.
-        val latestLabel = latestButtonLabel(atBottom = followBottom || !listState.canScrollForward, unseenBelow = unseenBelow)
-        val density = LocalDensity.current
-        val topThresholdPx = with(density) { 48.dp.roundToPx() }
-        val showTop = showTopOfMessage(listState.firstVisibleItemScrollOffset, topThresholdPx)
-        if (latestLabel != null || showTop) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (showTop) {
-                    SmallOutlinedButton("↑ Top of message") {
-                        followBottom = false
-                        val index = listState.firstVisibleItemIndex
-                        scope.launch { listState.scrollToItem(index) }
-                    }
-                } else {
-                    Spacer(Modifier.width(1.dp))
-                }
-                latestLabel?.let { SmallOutlinedButton(it) { goToLatest() } }
+        latestButtonLabel(atBottom = followBottom || !listState.canScrollForward, unseenBelow = unseenBelow)?.let { label ->
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), horizontalArrangement = Arrangement.End) {
+                SmallOutlinedButton(label) { goToLatest() }
             }
         }
         // One quiet line for what needs you or what's happening: this app's turn, an approval
@@ -1094,6 +1079,16 @@ fun ChatScreen(
             }
         }
     }
+        readerMessage?.let { m ->
+            MessageReader(
+                message = m,
+                label = listOfNotNull(
+                    m.sender ?: if (m.role == "user") "You" else profileName,
+                    m.time?.let { timeOfDayLabel(it, java.time.ZoneId.systemDefault(), java.util.Locale.getDefault(), android.text.format.DateFormat.is24HourFormat(context)) },
+                ).joinToString(" · "),
+                onClose = { readerMessage = null },
+            )
+        }
         if (chatSheet) {
             KompaktSheet("Chat", onDismiss = { chatSheet = false }) {
                 SheetButton("Go to first message") {

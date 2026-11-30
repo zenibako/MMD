@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -290,6 +291,8 @@ fun MessageBubble(
     markdown: Boolean = false,
     // The stock "selected" outline (3.5 dp), e.g. for the message an alert linked to.
     selected: Boolean = false,
+    // Set: a long message shows its opening and "Read more ›"; tapping it calls this.
+    onReadMore: (() -> Unit)? = null,
 ) {
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
     val r = 12.dp
@@ -311,14 +314,23 @@ fun MessageBubble(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val preview = remember(text, MessageTextSize.current) {
+            if (onReadMore == null) MessagePreview(text, false) else messagePreview(text, previewBudget(MessageTextSize.current.scale))
+        }
         Box(
             Modifier
                 .widthIn(max = maxWidth)
                 .border(if (selected) 3.5.dp else if (mine) 2.dp else 1.dp, Color.Black, shape)
+                .then(if (preview.truncated && onReadMore != null) Modifier.clickable(onClickLabel = "Read the whole message", onClick = onReadMore) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             val body = MaterialTheme.typography.bodyMedium.scaledForMessages()
-            if (markdown) MarkdownText(text, body) else TextMMD(withBoldMentions(text), style = body)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (markdown) MarkdownText(preview.text, body) else TextMMD(withBoldMentions(preview.text), style = body)
+                if (preview.truncated) {
+                    TextMMD("Read more ›", style = MaterialTheme.typography.labelMedium.scaledForMessages())
+                }
+            }
         }
         if (!time.isNullOrBlank()) {
             TextMMD(time, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)

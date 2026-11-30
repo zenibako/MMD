@@ -1,0 +1,51 @@
+package com.mudita.mmd.samples.hermes
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LongMessagesTest {
+    private fun para(n: Int, len: Int) = ("P$n " + "word ".repeat(len / 5)).trim()
+
+    @Test fun shortMessagesStayWhole() {
+        assertEquals(MessagePreview("Short reply.", false), messagePreview("Short reply.", 100))
+    }
+
+    @Test fun cutsOnlyAtParagraphBreaks() {
+        val text = listOf(para(1, 40), para(2, 40), para(3, 40)).joinToString("\n\n")
+        val p = messagePreview(text, 100)
+        assertTrue(p.truncated)
+        assertEquals(listOf(para(1, 40), para(2, 40)).joinToString("\n\n"), p.text)
+    }
+
+    @Test fun alwaysKeepsTheFirstParagraphWhenItIsNotFarOver() {
+        val text = para(1, 120) + "\n\n" + para(2, 10)
+        val p = messagePreview(text, 100)
+        assertEquals(para(1, 120), p.text)
+        assertTrue(p.truncated)
+    }
+
+    @Test fun aHugeFirstParagraphIsCutAtASentenceOrWord() {
+        val text = "First sentence here. " + "word ".repeat(100)
+        val p = messagePreview(text, 100)
+        assertTrue(p.text.endsWith("…"))
+        assertTrue(p.text.length <= 101)
+        assertTrue(p.truncated)
+    }
+
+    @Test fun codeBlocksStayWholeParagraphs() {
+        assertEquals(listOf("Intro.", "```\na\n\nb\n```", "End."), splitParagraphs("Intro.\n\n```\na\n\nb\n```\n\nEnd."))
+    }
+
+    @Test fun pagesStartWithAWholeParagraph() {
+        assertTrue(pageStartFor(offsetPx = -40, sizePx = 200, viewportPx = 600))
+        assertFalse(pageStartFor(offsetPx = 0, sizePx = 200, viewportPx = 600))
+        assertFalse(pageStartFor(offsetPx = -40, sizePx = 900, viewportPx = 600)) // taller than a page
+    }
+
+    @Test fun budgetShrinksWithLargerText() {
+        assertEquals(PREVIEW_CHARS, previewBudget(1f))
+        assertTrue(previewBudget(1.33f) < PREVIEW_CHARS)
+    }
+}
