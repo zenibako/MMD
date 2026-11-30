@@ -4,7 +4,8 @@ package com.mudita.mmd.samples.hermes
 val DEFAULT_SHORTCUTS = listOf("Yes", "No", "Continue")
 
 /** The shortcut bar's buttons: the quick replies, plus "@" where mentions route. */
-fun shortcutsFor(mentionChat: Boolean): List<String> = if (mentionChat) listOf("@") + DEFAULT_SHORTCUTS else DEFAULT_SHORTCUTS
+fun shortcutsFor(mentionChat: Boolean): List<String> =
+    (if (mentionChat) listOf("@", "/") else listOf("/")) + DEFAULT_SHORTCUTS
 
 /**
  * [text] with [shortcut] inserted at [cursor] and the new cursor: "@" goes in as typed (it opens
@@ -17,6 +18,8 @@ fun insertShortcut(text: String, cursor: Int, shortcut: String): Pair<String, In
     val after = text.substring(at)
     val lead = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
     if (shortcut == "@") return before + lead + "@" + after to at + lead.length + 1
+    // A command goes at the start of the message.
+    if (shortcut == "/") return "/" + text.trimStart() to 1
     // Reuse a space that already follows, so the cursor lands after it either way.
     val insert = lead + shortcut + if (after.startsWith(" ")) "" else " "
     return before + insert + after to at + lead.length + shortcut.length + 1
@@ -61,4 +64,15 @@ object VolumePaging {
         top(direction)
         return true
     }
+}
+
+/** How many buttons of [widths] fit in [max] px, left to right with [gap] between them. */
+fun fittingCount(widths: List<Int>, gap: Int, max: Int): Int {
+    var used = 0
+    widths.forEachIndexed { i, w ->
+        val next = used + (if (i == 0) 0 else gap) + w
+        if (next > max) return i
+        used = next
+    }
+    return widths.size
 }

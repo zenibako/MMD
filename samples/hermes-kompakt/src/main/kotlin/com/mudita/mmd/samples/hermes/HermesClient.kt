@@ -186,6 +186,11 @@ class HermesClient(
         Unit
     }
 
+    suspend fun setTitle(sessionId: String, title: String) = withContext(Dispatchers.IO) {
+        requestOk("PATCH", "/api/sessions/${enc(sessionId)}", JSONObject().put("title", title))
+        Unit
+    }
+
     suspend fun setPinned(sessionId: String, pinned: Boolean) = withContext(Dispatchers.IO) {
         requestOk("PATCH", "/api/sessions/${enc(sessionId)}", JSONObject().put("pinned", pinned))
         Unit

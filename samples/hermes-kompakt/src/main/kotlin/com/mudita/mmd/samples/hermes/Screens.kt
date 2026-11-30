@@ -58,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -642,12 +643,62 @@ fun ChatScreen(
         onDispose { if (HardwareKeys.startTyping === handler) HardwareKeys.startTyping = null }
     }
 
+    // A slash command's result, shown in the status line until the next one or a send.
+    var commandNote by remember { mutableStateOf<String?>(null) }
+
     // A send held back because a mention names nobody here; Send anyway goes ahead.
     var mentionWarning by remember { mutableStateOf<String?>(null) }
+
+    // Runs a typed slash command with the app's own API calls (Hermes's API doesn't run them).
+    fun runSlash(input: SlashInput) {
+        commandNote = null
+        when (input.command) {
+            SlashCommand.MODEL -> openModelSheet()
+            SlashCommand.HELP -> commandNote = slashHelp()
+            SlashCommand.RETRY -> {
+                val last = failure?.first ?: messages.lastOrNull { it.role == "user" && it.kind == MessageKind.CONVERSATION }?.text
+                if (last == null) {
+                    commandNote = "Nothing to send again yet."
+                } else {
+                    if (failure == null) messages.add(ChatMessage("user", last, System.currentTimeMillis()))
+                    runTurn(last)
+                }
+            }
+            SlashCommand.NEW -> scope.launch {
+                runCatching { client.createSession() }
+                    .onSuccess { onOpenSession(it, "") }
+                    .onFailure { commandNote = connectionError("Couldn't start a chat", it) }
+            }
+            SlashCommand.TITLE -> if (input.arg.isBlank()) {
+                commandNote = "Type a name after /title."
+            } else {
+                scope.launch {
+                    runCatching { client.setTitle(sessionId, input.arg) }
+                        .onSuccess {
+                            shownTitle = input.arg
+                            commandNote = "Renamed."
+                        }
+                        .onFailure { commandNote = connectionError("Couldn't rename", it) }
+                }
+            }
+            SlashCommand.PIN, SlashCommand.UNPIN -> scope.launch {
+                val pin = input.command == SlashCommand.PIN
+                runCatching { client.setPinned(sessionId, pin) }
+                    .onSuccess { commandNote = if (pin) "Pinned to the top of the list." else "Unpinned." }
+                    .onFailure { commandNote = connectionError("Couldn't change the pin", it) }
+            }
+        }
+    }
 
     fun send(force: Boolean = false) {
         val text = draft.text.trim()
         if (text.isEmpty() || !historyLoaded || sending) return
+        parseSlash(text)?.let { input ->
+            draft = TextFieldValue("")
+            SettingsStore.setDraft(context, modelKey, "")
+            runSlash(input)
+            return
+        }
         if (mentionChat && !force) {
             val issues = unknownMentions(text, knownHandles)
             if (issues.isNotEmpty()) {
@@ -994,8 +1045,8 @@ fun ChatScreen(
             }
         }
         // One quiet line for what needs you or what's happening: this app's turn, an approval
-        // waiting (from any surface), or work in another window.
-        (forkStatus ?: working ?: approval?.let { "Waiting for your approval" } ?: remoteStatus)?.let {
+        // waiting (from any surface), work in another window, or a command's result.
+        (forkStatus ?: working ?: approval?.let { "Waiting for your approval" } ?: remoteStatus ?: commandNote)?.let {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1036,6 +1087,16 @@ fun ChatScreen(
             // Sideways there's room for two suggestions above the keyboard, upright four.
             val suggestionRows = if (LocalConfiguration.current.screenHeightDp < 480) 2 else 4
             val suggestions = query?.let { mentionSuggestions(it.prefix, mentionCandidates, suggestionRows) }.orEmpty()
+            // Typing "/" at the start: the app's commands, tap to complete.
+            val slash = slashQuery(draft.text, draft.selection.end)
+            val slashRows = slash?.let { slashSuggestions(it).take(suggestionRows) }.orEmpty()
+            if (slashRows.isNotEmpty()) {
+                MentionSuggestions(slashRows, prefix = "/") { c ->
+                    val (text, cursor) = applySlash(draft.text, draft.selection.end, c.handle)
+                    draft = TextFieldValue(text, TextRange(cursor))
+                    SettingsStore.setDraft(context, modelKey, text)
+                }
+            }
             if (query != null && suggestions.isNotEmpty()) {
                 MentionSuggestions(suggestions) { c ->
                     val (text, cursor) = applyMention(draft.text, query, draft.selection.end, c.handle)
@@ -1049,7 +1110,7 @@ fun ChatScreen(
             }
             // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
             // the send button) sends. Hidden while mention suggestions use the space.
-            if (query == null || suggestions.isEmpty()) {
+            if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
                 ShortcutBar(shortcutsFor(mentionChat)) { shortcut ->
                     val (text, cursor) = insertShortcut(draft.text, draft.selection.end, shortcut)
                     draft = TextFieldValue(text, TextRange(cursor))
@@ -1237,7 +1298,7 @@ private fun SmallOutlinedButton(label: String, onClick: () -> Unit) {
  * handle in Black and the name after it, at most four (from [mentionSuggestions]).
  */
 @Composable
-private fun MentionSuggestions(suggestions: List<MentionCandidate>, onPick: (MentionCandidate) -> Unit) {
+private fun MentionSuggestions(suggestions: List<MentionCandidate>, prefix: String = "@", onPick: (MentionCandidate) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1252,7 +1313,7 @@ private fun MentionSuggestions(suggestions: List<MentionCandidate>, onPick: (Men
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextMMD("@${c.handle}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                TextMMD("$prefix${c.handle}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 if (!c.name.equals(c.handle, ignoreCase = true)) {
                     TextMMD(
                         "  ${c.name}",
@@ -1288,12 +1349,22 @@ private fun MentionWarningLine(text: String, onSendAnyway: () -> Unit, onEdit: (
  */
 @Composable
 private fun ShortcutBar(shortcuts: List<String>, onTap: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        shortcuts.forEach { s -> SmallOutlinedButton(s) { onTap(s) } }
+    // Lays the buttons out left to right and leaves out any that don't fit the width.
+    Layout(
+        content = { shortcuts.forEach { s -> SmallOutlinedButton(s) { onTap(s) } } },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+    ) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
+        val kept = fittingCount(placeables.map { it.width }, gap, constraints.maxWidth)
+        val height = placeables.take(kept).maxOfOrNull { it.height } ?: 0
+        layout(constraints.maxWidth, height) {
+            var x = 0
+            placeables.take(kept).forEach { p ->
+                p.placeRelative(x, (height - p.height) / 2)
+                x += p.width + gap
+            }
+        }
     }
 }
 

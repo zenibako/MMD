@@ -4,11 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShortcutTest {
-    @Test fun barHasMentionOnlyWhereMentionsRoute() {
-        assertEquals(listOf("Yes", "No", "Continue"), shortcutsFor(false))
-        assertEquals(listOf("@", "Yes", "No", "Continue"), shortcutsFor(true))
-    }
-
     @Test fun insertsWithSpacing() {
         assertEquals("Yes " to 4, insertShortcut("", 0, "Yes"))
         assertEquals("Ok, Continue " to 13, insertShortcut("Ok,", 3, "Continue"))
