@@ -389,7 +389,11 @@ class HermesClient(
      */
     suspend fun sessionPrompts(sessionId: String): List<ApprovalRequest>? = withContext(Dispatchers.IO) {
         val (code, text) = request("GET", "/api/sessions/${enc(sessionId)}/prompts")
-        if (code !in 200..299) return@withContext null
+        if (code !in 200..299) {
+            // Status and error code only: the body names no prompt or command when refused.
+            Log.i("Hermes", "Session prompts unavailable: HTTP $code ${apiErrorCode(text).orEmpty()}")
+            return@withContext null
+        }
         runCatching { parseSessionPrompts(JSONObject(text), sessionId) }.getOrNull()
     }
 
