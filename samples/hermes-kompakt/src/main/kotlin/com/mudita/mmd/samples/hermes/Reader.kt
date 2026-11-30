@@ -54,7 +54,7 @@ fun MessageReader(message: ChatMessage, label: String, onClose: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(Color.White)) {
         MessagesTopBar(label = label, title = "Message", onBack = onClose)
-        val style = MaterialTheme.typography.bodyMedium.scaledForMessages()
+        val style = MaterialTheme.typography.bodyMedium.scaledForReader()
         LazyColumnMMD(
             Modifier.weight(1f).fillMaxWidth(),
             state = state,

@@ -48,3 +48,9 @@ fun TextStyle.scaledBy(factor: Float): TextStyle =
 
 /** [this] style scaled for message text by the Settings choice. */
 fun TextStyle.scaledForMessages(size: TextSize = MessageTextSize.current): TextStyle = scaledBy(size.scale)
+
+/** How much larger the full-screen reader sets text than the chat, on top of the Settings choice. */
+const val READER_SCALE = 1.22f
+
+/** [this] style for the full-screen reader: the message size, a step larger (18 sp → 22 sp at Default). */
+fun TextStyle.scaledForReader(size: TextSize = MessageTextSize.current): TextStyle = scaledBy(size.scale * READER_SCALE)

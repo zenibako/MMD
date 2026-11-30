@@ -1,6 +1,7 @@
 package com.mudita.mmd.samples.hermes
 
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.unit.sp
 import org.junit.Test
 
 class InlineMarkdownTest {
@@ -77,5 +78,13 @@ class TextSizeTest {
         assertEquals(TextSize.LARGE, TextSize.fromKey("LARGE"))
         assertEquals(TextSize.DEFAULT, TextSize.fromKey("huge"))
         assertEquals(TextSize.DEFAULT, TextSize.fromKey(null))
+    }
+
+    @Test fun readerTextIsAStepLargerThanTheChatAtEverySize() {
+        val body = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, lineHeight = 24.sp)
+        assertEquals(22f, body.scaledForReader(TextSize.DEFAULT).fontSize.value, 0.1f)
+        for (size in TextSize.entries) {
+            assert(body.scaledForReader(size).fontSize.value > body.scaledForMessages(size).fontSize.value)
+        }
     }
 }
