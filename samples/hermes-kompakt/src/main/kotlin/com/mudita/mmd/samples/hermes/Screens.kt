@@ -1033,11 +1033,6 @@ fun ChatScreen(
                 MessageField(
                     value = draft,
                     onValueChange = {
-                        // The keyboard's Enter key sends rather than starting a new line.
-                        if (typedEnter(draft.text, it.text, it.selection.end)) {
-                            send()
-                            return@MessageField
-                        }
                         if (it.text != draft.text) mentionWarning = null
                         draft = it
                         SettingsStore.setDraft(context, modelKey, it.text)

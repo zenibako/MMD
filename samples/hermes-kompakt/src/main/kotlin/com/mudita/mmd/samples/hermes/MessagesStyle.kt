@@ -384,7 +384,8 @@ fun MessageField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        // A hardware Enter sends too (Shift+Enter still makes a new line).
+        // A hardware keyboard's Enter sends (Shift+Enter makes a new line); the on-screen
+        // keyboard's Enter still starts a new line.
         modifier = modifier
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp)

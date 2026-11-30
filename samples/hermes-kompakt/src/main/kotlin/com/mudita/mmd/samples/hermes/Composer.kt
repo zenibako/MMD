@@ -1,13 +1,5 @@
 package com.mudita.mmd.samples.hermes
 
-/**
- * Enter sends: whether [new] is [old] with one line break typed at the cursor (the on-screen
- * keyboard's Enter key in a multi-line field). Pasted text with line breaks doesn't count.
- */
-fun typedEnter(old: String, new: String, cursor: Int): Boolean =
-    new.length == old.length + 1 && cursor in 1..new.length && new[cursor - 1] == '\n' &&
-        new.removeRange(cursor - 1, cursor) == old
-
 /** The quick replies in the shortcut bar above the message field. */
 val DEFAULT_SHORTCUTS = listOf("Yes", "No", "Continue")
 
