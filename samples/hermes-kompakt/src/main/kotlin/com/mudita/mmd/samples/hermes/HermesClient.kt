@@ -224,6 +224,15 @@ class HermesClient(
         runCatching { JSONObject(requestOk("GET", "/v1/capabilities")) }.getOrNull()
     }
 
+    suspend fun undoTarget(sessionId: String): UndoTarget = withContext(Dispatchers.IO) {
+        UndoTarget.parse(JSONObject(requestOk("GET", "/api/sessions/${enc(sessionId)}/undo")))
+    }
+
+    suspend fun rewind(sessionId: String, edit: SessionEdit): Unit = withContext(Dispatchers.IO) {
+        requestOk("POST", "/api/sessions/${enc(sessionId)}/undo", edit.undoBody())
+        Unit
+    }
+
     /** Clears the session's model pin through [endpoint] (from [clearModelEndpoint]). */
     suspend fun clearSessionModel(sessionId: String, endpoint: Pair<String, String>) = withContext(Dispatchers.IO) {
         requestOk(endpoint.first, endpoint.second.replace("{session_id}", enc(sessionId)))

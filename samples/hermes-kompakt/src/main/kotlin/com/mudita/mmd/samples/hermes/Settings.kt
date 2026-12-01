@@ -142,6 +142,17 @@ object SettingsStore {
         edit.apply()
     }
 
+    fun sessionEdit(context: Context, key: String): SessionEdit? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("edit|$key", null)?.let(SessionEdit::decode)
+
+    /** Commit the edit intent and draft together before starting either network write. */
+    fun saveEdit(context: Context, key: String, intent: SessionEdit?, text: String) {
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (intent == null) editor.remove("edit|$key") else editor.putString("edit|$key", intent.encode())
+        if (text.isEmpty()) editor.remove("draft|$key") else editor.putString("draft|$key", text)
+        check(editor.commit()) { "Couldn't save the edited draft." }
+    }
+
     /** Where you were reading in a chat, or null for the newest message. */
     fun readingPosition(context: Context, key: String): ReadingPosition? =
         ReadingPosition.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("position|$key", null))

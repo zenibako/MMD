@@ -357,6 +357,10 @@ fun ChatScreen(
     var selection by remember { mutableStateOf<ModelSelection?>(null) }
     // How this gateway clears a pin (from /v1/capabilities); null: it can't.
     var clearEndpoint by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var undoSupported by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf(SettingsStore.sessionEdit(context, modelKey)) }
+    var editNote by remember { mutableStateOf<String?>(null) }
+    var editLoading by remember { mutableStateOf(false) }
     var modelSaving by remember { mutableStateOf(false) }
     var lockError by remember { mutableStateOf<String?>(null) }
 
@@ -374,7 +378,9 @@ fun ChatScreen(
         scope.launch { reloadSessionRow() }
     }
     LaunchedEffect(sessionId) {
-        clearEndpoint = client.capabilities()?.let(::clearModelEndpoint)
+        val caps = client.capabilities()
+        clearEndpoint = caps?.let(::clearModelEndpoint)
+        undoSupported = caps?.optJSONObject("features")?.optBoolean("session_undo") == true
         refreshSessionRow()
     }
     LaunchedEffect(Unit) { client.profileName() }
@@ -584,7 +590,7 @@ fun ChatScreen(
     }
 
     // Runs one turn for [text], already shown as your message.
-    fun runTurn(text: String) {
+    fun runTurn(text: String, replacement: SessionEdit? = null) {
         failure = null
         live = null
         approval = null
@@ -607,6 +613,14 @@ fun ChatScreen(
                 val buffer = StringBuilder()
                 runCatching {
                     client.chatStream(sessionId, text).collect { e ->
+                        if (replacement != null && edit == replacement && e.confirmsReplacement()) {
+                            // Preserve anything typed since Send, including after a slow connection.
+                            val remainder = draft.text.takeUnless { it.trim() == text }.orEmpty()
+                            SettingsStore.saveEdit(context, modelKey, null, remainder)
+                            edit = null
+                            editNote = null
+                            if (remainder.isEmpty()) draft = TextFieldValue("")
+                        }
                         when (e) {
                             // Show which tool is running, but don't repaint per token.
                             is ChatEvent.Tool -> {
@@ -650,6 +664,14 @@ fun ChatScreen(
                                 approveSheet = false
                                 if (shownTitle.isBlank()) refreshTitle()
                                 refreshSessionRow()
+                                if (undoSupported && sessionSource == "api_server") {
+                                    // Replace optimistic rows with gateway ids for the next edit.
+                                    val history = runCatching { client.messages(sessionId) }.getOrNull()
+                                    if (history != null) {
+                                        messages.clear()
+                                        messages.addAll(history)
+                                    }
+                                }
                             }
                             // The model's note between steps: a quiet interim line in the chat
                             // (not the reply), and the status line until the next event.
@@ -708,6 +730,12 @@ fun ChatScreen(
                     }
                 }
             } finally {
+                if (replacement != null) {
+                    // Retrying a failed reply here could submit the replacement a second time.
+                    if (edit == replacement) editNote = "Delivery unconfirmed. Check the chat before sending again."
+                    else failure?.let { working = it.second }
+                    failure = null
+                }
                 sending = false
             }
         }
@@ -808,7 +836,40 @@ fun ChatScreen(
     fun send(force: Boolean = false) {
         val text = draft.text.trim()
         // A reply may go without text of its own: just the quote, as on the messaging platforms.
-        if ((text.isEmpty() && replyTo == null) || !historyLoaded || sending) return
+        if ((text.isEmpty() && replyTo == null) || !historyLoaded || sending || editLoading) return
+        val pending = edit
+        if (pending != null) {
+            if (!pending.canSubmit || !undoSupported) return
+            sending = true
+            keyboard?.hide()
+            focusManager.clearFocus()
+            scope.launch {
+                try {
+                    SettingsStore.saveEdit(context, modelKey, pending, draft.text)
+                    pending.dispatch(text,
+                        rewind = { client.rewind(sessionId, it) },
+                        saveDispatched = {
+                            SettingsStore.saveEdit(context, modelKey, it, draft.text)
+                            edit = it
+                        },
+                        send = { dispatched ->
+                            val firstRemoved = messages.indexOfFirst { it.id == pending.target.messageId.toString() }
+                            if (firstRemoved >= 0) messages.subList(firstRemoved, messages.size).clear()
+                            messages.add(ChatMessage("user", text, System.currentTimeMillis()))
+                            runTurn(text, replacement = dispatched)
+                        },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    sending = false
+                    editNote = if (e is HermesApiException && e.code == 409)
+                        "The chat changed or is busy. Your edit is saved."
+                    else connectionError("Couldn't finish the edit. Draft saved", e)
+                }
+            }
+            return
+        }
         parseSlash(text)?.let { input ->
             draft = TextFieldValue("")
             SettingsStore.setDraft(context, modelKey, "")
@@ -838,7 +899,7 @@ fun ChatScreen(
     // the history first, in case the reply finished after all.
     fun retry() {
         val text = failure?.first ?: return
-        if (sending) return
+        if (sending || edit != null) return
         sending = true
         scope.launch {
             val history = runCatching { client.messages(sessionId) }.getOrNull()
@@ -1247,7 +1308,7 @@ fun ChatScreen(
             val suggestionRows = if (LocalConfiguration.current.screenHeightDp < 480) 2 else 4
             val suggestions = query?.let { mentionSuggestions(it.prefix, mentionCandidates, suggestionRows) }.orEmpty()
             // Typing "/" at the start: the app's commands, tap to complete.
-            val slash = slashQuery(draft.text, draft.selection.end)
+            val slash = if (edit == null) slashQuery(draft.text, draft.selection.end) else null
             val slashMatches = slash?.let { slashSuggestions(it) }.orEmpty()
             // More matches than rows: the last row opens the full Commands sheet instead.
             val slashRows = slashRowsToShow(slashMatches, suggestionRows)
@@ -1273,10 +1334,27 @@ fun ChatScreen(
             mentionWarning?.let { warning ->
                 MentionWarningLine(warning, onSendAnyway = { send(force = true) }, onEdit = { mentionWarning = null })
             }
+            edit?.let { pending ->
+                val status = when {
+                    sending -> "Sending edited turn…"
+                    editNote != null -> editNote!!
+                    !pending.canSubmit -> "Delivery unconfirmed. Check the chat before sending again."
+                    !undoSupported -> "Waiting for gateway edit support. Your draft is saved."
+                    else -> "Editing last turn. Send replaces it."
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextMMD(status, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (!sending) SmallOutlinedButton("Keep as draft") {
+                        SettingsStore.saveEdit(context, modelKey, null, draft.text)
+                        edit = null
+                        editNote = null
+                    }
+                }
+            }
             replyTo?.let { target -> ReplyingLine(replyingLine(target)) { replyTo = null } }
             // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
             // the send button) sends. Hidden while mention suggestions use the space.
-            if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
+            if (edit == null && (query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
                 // Quick replies follow the agent's last reply: option numbers, Yes/No for a
                 // question, Retry after a failure, else Continue (the defaults while sending).
                 val lastTurn = messages.lastOrNull { it.kind == MessageKind.CONVERSATION && !it.interim }
@@ -1326,7 +1404,7 @@ fun ChatScreen(
                         }
                     },
                 )
-                SendButton(onClick = { send() }, enabled = historyLoaded && !sending)
+                SendButton(onClick = { send() }, enabled = historyLoaded && !sending && !editLoading && (edit == null || (undoSupported && edit?.canSubmit == true)))
             }
         }
     }
@@ -1357,12 +1435,37 @@ fun ChatScreen(
                     replyTo = replyTargetFor(m, splitReply(m.text).text)
                     runCatching { messageFocus.requestFocus() }
                 }
-                // Only your newest message, and not while a turn runs. Hermes's API can't change a
-                // sent message: this puts its text back in the field to send again as a new one
-                // (still replying to what it replied to).
+                // Only the newest user turn can be replaced. Older gateways support resending a copy.
                 val newestMine = messages.lastOrNull { it.role == "user" && it.kind == MessageKind.CONVERSATION }
-                if (m.role == "user" && m === newestMine && !sending) {
-                    SheetButton("Edit and resend") {
+                if (m.role == "user" && m === newestMine && !sending && !editLoading && edit == null) {
+                    if (undoSupported && sessionSource == "api_server") {
+                        SheetButton("Edit last turn") {
+                            messageSheet = null
+                            if (draft.text.isNotEmpty() || replyTo != null) {
+                                commandNote = "Finish your current draft before editing a turn."
+                            } else {
+                                editLoading = true
+                                scope.launch {
+                                    try {
+                                        val pending = SessionEdit.begin(m, client.undoTarget(sessionId))
+                                        if (draft.text.isEmpty() && replyTo == null) {
+                                            SettingsStore.saveEdit(context, modelKey, pending, m.text)
+                                            edit = pending
+                                            editNote = null
+                                            draft = TextFieldValue(m.text, TextRange(m.text.length))
+                                            runCatching { messageFocus.requestFocus() }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        commandNote = "Can't edit this turn. Refresh the chat and try again."
+                                    } finally {
+                                        editLoading = false
+                                    }
+                                }
+                            }
+                        }
+                    } else SheetButton("Edit and resend") {
                         messageSheet = null
                         val sent = splitReply(m.text)
                         val text = sent.text
