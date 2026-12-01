@@ -39,7 +39,12 @@ class RepliesTest {
     @Test fun plainMessagesAndBareQuotesAreNotReplies() {
         assertNull(splitReply("Hello").quote)
         assertNull(splitReply("> just a quote").quote)
-        assertNull(splitReply("[Replying to: \"x\"]\n\n").quote)
+    }
+
+    @Test fun aReplyCanBeJustTheQuote() {
+        assertEquals("[Replying to: \"Lunch at noon\"]", withReply(mine, "  "))
+        assertEquals(SentReply("Lunch at noon", ""), splitReply(withReply(mine, "")))
+        assertEquals(SentReply("x", "", toAgent = true), splitReply("[Replying to your previous message: \"x\"]\n\n"))
     }
 
     @Test fun longQuotesAreShortenedAtAWordInBubbles() {

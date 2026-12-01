@@ -3,12 +3,8 @@ package com.mudita.mmd.samples.hermes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,8 +31,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import com.mudita.mmd.components.text.TextMMD
 
 /**
- * The reader's text-selection menu: Reply (quoting just the selection) and Copy, in place of
- * the system toolbar. Compose's selection only hands out "copy", so the selected text is read by copying
+ * The reader's text-selection menu: Copy, Select all and Reply (quoting just the selection), in
+ * place of the system toolbar. Compose's selection only hands out "copy", so the selected text is read by copying
  * it and putting back what the clipboard held before.
  */
 class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
@@ -55,7 +51,12 @@ class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
         onSelectAllRequested: (() -> Unit)?,
     ) {
         request = onCopyRequested?.let { rect to it }
+        selectAll = onSelectAllRequested
     }
+
+    /** "Select all", while the selection doesn't already cover everything. */
+    var selectAll by mutableStateOf<(() -> Unit)?>(null)
+        private set
 
     override fun hide() {
         request = null
@@ -79,22 +80,23 @@ class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
     }
 }
 
-/** The menu over the selection: outlined buttons stacked in a white box with a black border. */
+/** The menu over the selection, laid out like Android's floating text toolbar. */
 @Composable
 fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit) {
     val (rect, _) = toolbar.request ?: return
     Popup(popupPositionProvider = AboveSelection(rect), onDismissRequest = { toolbar.hide() }) {
-        // Stacked, full-width buttons: easy to hit on E Ink.
-        Column(
+        // Android's floating text toolbar, in black and white: one row of plain text actions in
+        // a rounded box (a 1 dp outline in place of the shadow), the stock ones first.
+        Row(
             Modifier
-                .width(IntrinsicSize.Max)
                 .background(Color.White, RoundedCornerShape(8.dp))
-                .border(2.dp, Color.Black, RoundedCornerShape(8.dp))
-                .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .border(1.dp, Color.Black, RoundedCornerShape(8.dp))
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            MenuButton("Reply") { toolbar.takeSelection()?.let(onReply) }
             MenuButton("Copy") { toolbar.copy() }
+            toolbar.selectAll?.let { selectAll -> MenuButton("Select all") { selectAll() } }
+            MenuButton("Reply") { toolbar.takeSelection()?.let(onReply) }
         }
     }
 }
@@ -103,11 +105,9 @@ fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit) {
 private fun MenuButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .border(1.dp, Color.Black, RoundedCornerShape(6.dp))
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         TextMMD(label, style = MaterialTheme.typography.labelLarge)

@@ -356,7 +356,7 @@ fun MessageBubble(
                     MarkdownText(preview.text, body)
                 } else {
                     reply.quote?.let { ReplyQuote(replyExcerpt(it), body) }
-                    TextMMD(withBoldMentions(preview.text), style = body)
+                    if (preview.text.isNotBlank()) TextMMD(withBoldMentions(preview.text), style = body)
                 }
                 if (preview.truncated) {
                     TextMMD("Read more ›", style = MaterialTheme.typography.labelMedium.scaledForMessages())

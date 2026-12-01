@@ -25,12 +25,13 @@ fun replyPointer(target: ReplyTarget): String {
     return "[Replying to$who: \"${target.text.trim()}\"]"
 }
 
-/** The message to send: the pointer, a blank line, then [body]. */
-fun withReply(target: ReplyTarget, body: String): String = "${replyPointer(target)}\n\n$body"
+/** The message to send: the pointer, a blank line, then [body]; just the pointer when [body] is blank. */
+fun withReply(target: ReplyTarget, body: String): String =
+    if (body.isBlank()) replyPointer(target) else "${replyPointer(target)}\n\n${body.trim()}"
 
 /** The gateway's pointer at the start of a message (the cron-delivery variant included). */
 private val POINTER = Regex(
-    """\A\[Replying to( your previous message| an earlier scheduled cron delivery \([^)\n]*\))?: "(.*?)"]\n\n""",
+    """\A\[Replying to( your previous message| an earlier scheduled cron delivery \([^)\n]*\))?: "(.*?)"](?:\n\n|\s*\z)""",
     RegexOption.DOT_MATCHES_ALL,
 )
 
@@ -39,12 +40,13 @@ data class SentReply(val quote: String?, val text: String, val toAgent: Boolean 
 
 /**
  * Reads a sent message: the gateway's `[Replying to…: "…"]` pointer, or the older form, leading
- * "> " lines before the text. A message that is only a quote isn't treated as a reply.
+ * "> " lines before the text. A pointer alone is a reply with no text; "> " lines alone are just
+ * a quote, not a reply.
  */
 fun splitReply(message: String): SentReply {
     POINTER.find(message)?.let { m ->
-        val rest = message.substring(m.range.last + 1).trim()
-        if (rest.isNotEmpty()) return SentReply(m.groupValues[2], rest, toAgent = m.groupValues[1].isNotEmpty())
+        // A reply with no text of its own is just the quote.
+        return SentReply(m.groupValues[2], message.substring(m.range.last + 1).trim(), toAgent = m.groupValues[1].isNotEmpty())
     }
     val lines = message.lines()
     val quoted = lines.takeWhile { it.startsWith(">") }

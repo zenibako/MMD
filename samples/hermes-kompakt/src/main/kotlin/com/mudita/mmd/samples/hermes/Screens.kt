@@ -721,7 +721,8 @@ fun ChatScreen(
 
     fun send(force: Boolean = false) {
         val text = draft.text.trim()
-        if (text.isEmpty() || !historyLoaded || sending) return
+        // A reply may go without text of its own: just the quote, as on the messaging platforms.
+        if ((text.isEmpty() && replyTo == null) || !historyLoaded || sending) return
         parseSlash(text)?.let { input ->
             draft = TextFieldValue("")
             SettingsStore.setDraft(context, modelKey, "")
