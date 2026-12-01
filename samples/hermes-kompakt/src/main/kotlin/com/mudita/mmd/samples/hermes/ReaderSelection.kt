@@ -5,7 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,8 +35,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import com.mudita.mmd.components.text.TextMMD
 
 /**
- * The reader's text-selection menu: Reply and Add to chat beside Copy, in place of the system
- * toolbar. Compose's selection only hands out "copy", so the selected text is read by copying
+ * The reader's text-selection menu, named as in the Hermes WebUI: Reply with selection, Refine
+ * and Copy, in place of the system toolbar. Compose's selection only hands out "copy", so the selected text is read by copying
  * it and putting back what the clipboard held before.
  */
 class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
@@ -76,20 +79,22 @@ class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
     }
 }
 
-/** The menu over the selection: outlined buttons in a white box with a black border. */
+/** The menu over the selection: outlined buttons stacked in a white box with a black border. */
 @Composable
-fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit, onAddToChat: (String) -> Unit) {
+fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit, onRefine: (String) -> Unit) {
     val (rect, _) = toolbar.request ?: return
     Popup(popupPositionProvider = AboveSelection(rect), onDismissRequest = { toolbar.hide() }) {
-        Row(
+        // Stacked: "Reply with selection" alone is about half the screen's width.
+        Column(
             Modifier
+                .width(IntrinsicSize.Max)
                 .background(Color.White, RoundedCornerShape(8.dp))
                 .border(2.dp, Color.Black, RoundedCornerShape(8.dp))
                 .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MenuButton("Reply") { toolbar.takeSelection()?.let(onReply) }
-            MenuButton("Add to chat") { toolbar.takeSelection()?.let(onAddToChat) }
+            MenuButton("Reply with selection") { toolbar.takeSelection()?.let(onReply) }
+            MenuButton("Refine") { toolbar.takeSelection()?.let(onRefine) }
             MenuButton("Copy") { toolbar.copy() }
         }
     }
@@ -99,7 +104,8 @@ fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit, o
 private fun MenuButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .heightIn(min = 40.dp)
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
             .border(1.dp, Color.Black, RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
@@ -122,18 +128,4 @@ fun menuPosition(selection: Rect, window: IntSize, menu: IntSize): IntOffset {
     val above = selection.top.toInt() - menu.height - gap
     val y = if (above >= 0) above else (selection.bottom.toInt() + gap).coerceAtMost((window.height - menu.height).coerceAtLeast(0))
     return IntOffset(x, y)
-}
-
-/**
- * [draft] with [snippet] put in at [cursor], on its own line when the draft already has text
- * there, and the cursor after it.
- */
-fun addToDraft(draft: String, cursor: Int, snippet: String): Pair<String, Int> {
-    val at = cursor.coerceIn(0, draft.length)
-    val before = draft.substring(0, at)
-    val after = draft.substring(at)
-    val lead = if (before.isNotEmpty() && !before.endsWith("\n")) "\n" else ""
-    val tail = if (after.isNotEmpty() && !after.startsWith("\n")) "\n" else ""
-    val text = snippet.trim()
-    return before + lead + text + tail + after to at + lead.length + text.length
 }

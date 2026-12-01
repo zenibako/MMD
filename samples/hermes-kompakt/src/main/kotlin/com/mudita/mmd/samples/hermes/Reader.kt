@@ -41,9 +41,9 @@ fun MessageReader(
     message: ChatMessage,
     label: String,
     onClose: () -> Unit,
-    // Set (a chat you can write in): selecting text offers Reply and Add to chat with Copy.
+    // Set (a chat you can write in): selecting text offers Reply with selection, Refine and Copy.
     onReplyWith: ((String) -> Unit)? = null,
-    onAddToChat: ((String) -> Unit)? = null,
+    onRefine: ((String) -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
     val markdown = message.role != "user"
@@ -51,10 +51,10 @@ fun MessageReader(
         if (markdown) {
             parseMarkdown(message.text)
         } else {
-            // Yours: plain paragraphs, after the quoted message if it's a reply.
-            val (quote, rest) = splitReply(message.text)
-            listOfNotNull(quote?.let { MdBlock.Quote(listOf(MdSpan(it))) }) +
-                splitParagraphs(rest).map { MdBlock.Paragraph(listOf(MdSpan(it))) }
+            // Yours: plain paragraphs, then any context blocks whole (name, then quote).
+            val (rest, ctx) = splitContextBlocks(message.text)
+            splitParagraphs(rest).map { MdBlock.Paragraph(listOf(MdSpan(it))) } +
+                ctx.map { MdBlock.Quote(listOf(MdSpan(it.name), MdSpan(it.text))) }
         }
     }
     val state = rememberLazyListState()
@@ -76,7 +76,7 @@ fun MessageReader(
         // Long-press a word to select; the handles widen it. The menu replaces the system one.
         val clipboard = LocalClipboardManager.current
         val toolbar = remember(clipboard) { ReaderTextToolbar(clipboard) }
-        val canAct = onReplyWith != null && onAddToChat != null
+        val canAct = onReplyWith != null && onRefine != null
         CompositionLocalProvider(LocalTextToolbar provides if (canAct) toolbar else LocalTextToolbar.current) {
             SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumnMMD(
@@ -90,7 +90,7 @@ fun MessageReader(
                 Box(Modifier.fillMaxWidth()) {
                     when {
                         markdown -> MarkdownBlock(b, style)
-                        b is MdBlock.Quote -> ReplyQuote(b.spans.first().text, style)
+                        b is MdBlock.Quote -> ContextBlockView(b.spans[0].text, b.spans[1].text, style)
                         else -> TextMMD(withBoldMentions((b as MdBlock.Paragraph).spans.first().text), style = style)
                     }
                 }
@@ -98,7 +98,7 @@ fun MessageReader(
         }
             }
         }
-        if (canAct) ReaderSelectionMenu(toolbar, onReply = onReplyWith!!, onAddToChat = onAddToChat!!)
+        if (canAct) ReaderSelectionMenu(toolbar, onReply = onReplyWith!!, onRefine = onRefine!!)
     }
 }
 

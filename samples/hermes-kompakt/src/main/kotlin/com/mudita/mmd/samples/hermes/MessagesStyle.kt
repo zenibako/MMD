@@ -324,8 +324,12 @@ fun MessageBubble(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Yours may carry context blocks (Reply with selection): your text, then each block,
+        // shortened here and shown whole in the reader.
+        val (ownText, blocks) = remember(text, markdown) { if (markdown) text to emptyList() else splitContextBlocks(text) }
         val preview = remember(text, MessageTextSize.current) {
-            if (onReadMore == null) MessagePreview(text, false) else messagePreview(text, previewBudget(MessageTextSize.current.scale))
+            val p = if (onReadMore == null) MessagePreview(ownText, false) else messagePreview(ownText, previewBudget(MessageTextSize.current.scale))
+            p.copy(truncated = p.truncated || (onReadMore != null && blocks.any { replyExcerpt(it.text) != it.text.trim() }))
         }
         Box(
             Modifier
@@ -351,10 +355,8 @@ fun MessageBubble(
                 if (markdown) {
                     MarkdownText(preview.text, body)
                 } else {
-                    // A reply: the quoted message first, italic beside a bar, then yours.
-                    val (quote, rest) = splitReply(preview.text)
-                    if (quote != null) ReplyQuote(quote, body)
-                    TextMMD(withBoldMentions(rest), style = body)
+                    if (preview.text.isNotBlank()) TextMMD(withBoldMentions(preview.text), style = body)
+                    blocks.forEach { b -> ContextBlockView(b.name, replyExcerpt(b.text), body) }
                 }
                 if (preview.truncated) {
                     TextMMD("Read more ›", style = MaterialTheme.typography.labelMedium.scaledForMessages())
@@ -367,7 +369,16 @@ fun MessageBubble(
     }
 }
 
-/** The quoted message at the top of a reply: italic, after a 2 dp bar, as a Markdown quote. */
+/** A context block in a sent message: its name in bold, then the quote. */
+@Composable
+fun ContextBlockView(name: String, text: String, style: TextStyle) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TextMMD(name, style = style.copy(fontWeight = FontWeight.Bold))
+        ReplyQuote(text, style)
+    }
+}
+
+/** Quoted text: italic, after a 2 dp bar, as a Markdown quote. */
 @Composable
 fun ReplyQuote(text: String, style: TextStyle, modifier: Modifier = Modifier) {
     Row(modifier.height(IntrinsicSize.Min)) {
