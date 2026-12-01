@@ -1206,18 +1206,23 @@ fun ChatScreen(
             // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
             // the send button) sends. Hidden while mention suggestions use the space.
             if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
-                // Quick replies fitted to the agent's last message (its options, Yes/No for a
-                // yes/no question, Continue when it stopped short); the defaults otherwise.
+                // Quick replies follow the agent's last reply: option numbers, Yes/No for a
+                // question, Retry after a failure, else Continue (the defaults while sending).
                 val lastTurn = messages.lastOrNull { it.kind == MessageKind.CONVERSATION && !it.interim }
-                val suggested = remember(lastTurn, failure, sending) {
+                val quick = remember(lastTurn, failure, sending) {
                     when {
-                        sending -> emptyList()
-                        failure != null -> suggestReplies("", cutOff = true)
-                        lastTurn == null || lastTurn.role == "user" -> emptyList()
-                        else -> suggestReplies(lastTurn.text)
+                        sending -> DEFAULT_SHORTCUTS
+                        failure != null -> quickReplies(null, failed = true)
+                        lastTurn == null || lastTurn.role == "user" -> DEFAULT_SHORTCUTS
+                        else -> quickReplies(lastTurn.text)
                     }
                 }
-                ShortcutBar(shortcutsFor(mentionChat, suggested)) { shortcut ->
+                ShortcutBar(shortcutsFor(mentionChat, quick)) { shortcut ->
+                    // Retry retries the failed turn, like the failure line's button.
+                    if (shortcut == RETRY_SHORTCUT && failure != null) {
+                        retry()
+                        return@ShortcutBar
+                    }
                     // "/" lists every command in a sheet rather than typing a slash.
                     if (shortcut == "/") {
                         commandsSheet = true

@@ -1,75 +1,48 @@
 package com.mudita.mmd.samples.hermes
 
 /**
- * Quick replies that fit the agent's last message, in place of the fixed Yes / No / Continue.
- * Hermes sends no reply suggestions of its own (its API has no such field, and its clarify
- * choices only reach runs started at /v1/runs), so these are read from the reply's text, with
- * no extra model call:
- * - it ends by offering numbered or lettered options → those options ("1", "2", … or the
- *   option itself when short);
- * - it ends with a yes/no question → Yes, No (and Continue when it asks whether to go on);
- * - it was cut off, or offers to go on → Continue;
- * - otherwise the defaults.
+ * The shortcut bar's quick replies follow the agent's last reply:
+ * - it ends by offering numbered (or lettered) options → their numbers, "1", "2", …;
+ * - it ends with a question → Yes, No;
+ * - the last turn failed → Retry (which retries it, as the failure line's button does);
+ * - otherwise → Continue.
+ * Hermes sends no reply suggestions of its own, and its clarify questions aren't listed by
+ * `GET /api/sessions/{id}/prompts` (that route lists terminal-command approvals only), so
+ * these come from the reply's text, with no extra model call.
  */
 
-/** At most this many suggestions; the bar also leaves out what doesn't fit its width. */
-const val MAX_SUGGESTIONS = 4
+/** At most this many option numbers; the bar also leaves out what doesn't fit its width. */
+const val MAX_SUGGESTIONS = 5
 
-/** An option shorter than this is offered as itself; a longer one by its number. */
-const val OPTION_LABEL_CHARS = 18
+/** The quick reply that retries a failed turn instead of typing. */
+const val RETRY_SHORTCUT = "Retry"
 
-private val OPTION_LINE = Regex("""^\s*(?:[-*]\s+)?(?:\*\*)?(\d{1,2}|[A-Da-d])[.)](?:\*\*)?\s+(.+)$""")
-private val YES_NO_START = Regex(
-    """^(?:so,?\s+|ok(?:ay)?,?\s+|and\s+)?(?:should|shall|do|does|did|would|could|can|will|want|is|are|was|were|may|might|have|has)\b""",
-    RegexOption.IGNORE_CASE,
-)
-private val GO_ON = Regex("""\b(continue|keep going|proceed|go ahead|carry on|next (?:step|part|one)|the rest)\b""", RegexOption.IGNORE_CASE)
+private val OPTION_LINE = Regex("""^\s*(?:[-*]\s+)?(?:\*\*)?(\d{1,2}|[A-Da-d])[.)](?:\*\*)?\s+\S""")
+private val ASKS = Regex("""\b(which|choose|pick|select|options?|prefer)\b""", RegexOption.IGNORE_CASE)
 
-/**
- * Suggestions for the agent's [reply]; [cutOff] when the turn stopped before finishing
- * (an iteration limit, an interruption). Empty means "use the defaults".
- */
-fun suggestReplies(reply: String, cutOff: Boolean = false): List<String> {
-    if (cutOff) return listOf("Continue")
-    val text = reply.trim()
-    if (text.isEmpty()) return emptyList()
-    options(text)?.let { return it }
-    val question = lastQuestion(text) ?: return emptyList()
-    val goOn = GO_ON.containsMatchIn(question)
-    return when {
-        YES_NO_START.containsMatchIn(question) || question.lowercase().let { it.startsWith("want me to") || it.contains("would you like me to") } ->
-            if (goOn) listOf("Yes", "No", "Continue") else listOf("Yes", "No")
-        goOn -> listOf("Continue")
-        else -> emptyList()
-    }
+/** The quick replies for the agent's [reply], or Retry when the turn [failed]. */
+fun quickReplies(reply: String?, failed: Boolean = false): List<String> {
+    if (failed) return listOf(RETRY_SHORTCUT)
+    val text = reply?.trim().orEmpty()
+    if (text.isEmpty()) return DEFAULT_SHORTCUTS
+    optionNumbers(text)?.let { return it }
+    if (endsWithQuestion(text)) return listOf("Yes", "No")
+    return listOf("Continue")
 }
 
 /**
- * The options a reply ends with: a run of numbered or lettered lines in its last two blocks,
- * when the reply asks something (ends in "?" or a line like "Which…", "Choose…", "Options:").
+ * The options a reply ends with: a run of two or more numbered or lettered lines in its last
+ * two blocks, when it asks something (a "?" anywhere, or "which", "choose", "options"… near
+ * the list). Their numbers (or letters), in order.
  */
-private fun options(text: String): List<String>? {
-    val blocks = splitParagraphs(text)
-    val tail = blocks.takeLast(2).joinToString("\n").lines()
-    val items = tail.mapNotNull { OPTION_LINE.find(it) }
-    if (items.size < 2) return null
-    val asks = text.contains('?') ||
-        Regex("""\b(which|choose|pick|select|options?|prefer)\b""", RegexOption.IGNORE_CASE).containsMatchIn(tail.joinToString(" "))
-    if (!asks) return null
-    return items.take(MAX_SUGGESTIONS).map { m ->
-        val label = m.groupValues[2].replace("**", "").replace("`", "").trim()
-            .substringBefore(" — ").substringBefore(" - ").substringBefore(": ").trimEnd('.', ':', ';')
-        if (label.length in 1..OPTION_LABEL_CHARS) label else m.groupValues[1]
-    }
+private fun optionNumbers(text: String): List<String>? {
+    val tail = splitParagraphs(text).takeLast(2).joinToString("\n").lines()
+    val marks = tail.mapNotNull { OPTION_LINE.find(it)?.groupValues?.get(1) }
+    if (marks.size < 2) return null
+    if (!text.contains('?') && !ASKS.containsMatchIn(tail.joinToString(" "))) return null
+    return marks.distinct().take(MAX_SUGGESTIONS)
 }
 
-/** The reply's last sentence when it's a question (markdown marks removed), else null. */
-private fun lastQuestion(text: String): String? {
-    val last = text.lines().lastOrNull { it.isNotBlank() }?.trim() ?: return null
-    val plain = last.replace(Regex("""[*_`>#]"""), "").trim()
-    if (!plain.endsWith("?")) return null
-    return plain.split(Regex("""(?<=[.!?])\s+""")).last().trim()
-}
-
-/** The bar's quick replies: [suggested] when there are any, else the defaults. */
-fun quickReplies(suggested: List<String>): List<String> = suggested.ifEmpty { DEFAULT_SHORTCUTS }
+/** Whether the reply's last line (markdown marks removed) ends in "?". */
+private fun endsWithQuestion(text: String): Boolean =
+    text.lines().lastOrNull { it.isNotBlank() }?.replace(Regex("""[*_`>#)\]]"""), "")?.trim()?.endsWith("?") == true

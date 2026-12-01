@@ -3,41 +3,33 @@ package com.mudita.mmd.samples.hermes
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class SuggestionsTest {
-    @Test fun numberedOptionsAreOffered() {
-        val reply = "I can do this a few ways:\n\n1. **Rebase** — keeps history linear\n2. Merge\n3. Squash everything into one commit then force-push\n\nWhich do you prefer?"
-        assertEquals(listOf("Rebase", "Merge", "3"), suggestReplies(reply))
+class QuickRepliesTest {
+    @Test fun numberedOptionsGiveTheirNumbers() {
+        val reply = "I can do this a few ways:\n\n1. **Rebase** — keeps history linear\n2. Merge\n3. Squash\n\nWhich do you prefer?"
+        assertEquals(listOf("1", "2", "3"), quickReplies(reply))
     }
 
-    @Test fun letteredOptionsWithoutAQuestionMarkNeedAnAsk() {
-        assertEquals(listOf("Train", "Bus"), suggestReplies("Pick one:\n\nA) Train\nB) Bus"))
-        assertEquals(emptyList<String>(), suggestReplies("Done. Steps I took:\n\n1. Fetched\n2. Built"))
+    @Test fun letteredOptionsGiveLetters() = assertEquals(listOf("A", "B"), quickReplies("Pick one:\n\nA) Train\nB) Bus"))
+
+    @Test fun aListThatAsksNothingIsntOptions() =
+        assertEquals(listOf("Continue"), quickReplies("Done. Steps I took:\n\n1. Fetched\n2. Built"))
+
+    @Test fun questionsGetYesNo() {
+        assertEquals(listOf("Yes", "No"), quickReplies("The build passed. Should I push it?"))
+        assertEquals(listOf("Yes", "No"), quickReplies("I found 3 files. **Want me to delete them?**"))
+        assertEquals(listOf("Yes", "No"), quickReplies("What time works for you?"))
     }
 
-    @Test fun yesNoQuestionsGetYesNo() {
-        assertEquals(listOf("Yes", "No"), suggestReplies("The build passed. Should I push it?"))
-        assertEquals(listOf("Yes", "No"), suggestReplies("I found 3 files. **Want me to delete them?**"))
-        assertEquals(listOf("Yes", "No"), suggestReplies("Would you like me to draft the email?"))
+    @Test fun failuresGetRetry() = assertEquals(listOf(RETRY_SHORTCUT), quickReplies("Should I?", failed = true))
+
+    @Test fun everythingElseGetsContinue() = assertEquals(listOf("Continue"), quickReplies("All done."))
+
+    @Test fun noReplyYetKeepsTheDefaults() = assertEquals(DEFAULT_SHORTCUTS, quickReplies(null))
+
+    @Test fun atMostFiveNumbers() {
+        val reply = (1..8).joinToString("\n") { "$it. Option $it" } + "\n\nWhich one?"
+        assertEquals(listOf("1", "2", "3", "4", "5"), quickReplies(reply))
     }
 
-    @Test fun offersToGoOnAddContinue() {
-        assertEquals(listOf("Yes", "No", "Continue"), suggestReplies("That's part 1 of 3. Shall I continue?"))
-        assertEquals(listOf("Continue"), suggestReplies("Say when, and I'll proceed with the next step?"))
-    }
-
-    @Test fun openQuestionsAndStatementsKeepTheDefaults() {
-        assertEquals(emptyList<String>(), suggestReplies("What time works for you?"))
-        assertEquals(emptyList<String>(), suggestReplies("All done."))
-        assertEquals(DEFAULT_SHORTCUTS, quickReplies(emptyList()))
-    }
-
-    @Test fun aStoppedTurnOffersContinue() = assertEquals(listOf("Continue"), suggestReplies("", cutOff = true))
-
-    @Test fun atMostFourOptions() {
-        val reply = (1..6).joinToString("\n") { "$it. Option $it" } + "\n\nWhich one?"
-        assertEquals(listOf("Option 1", "Option 2", "Option 3", "Option 4"), suggestReplies(reply))
-    }
-
-    @Test fun theBarKeepsCommandsFirst() =
-        assertEquals(listOf("/", "Yes", "No"), shortcutsFor(false, listOf("Yes", "No")))
+    @Test fun theBarKeepsCommandsFirst() = assertEquals(listOf("/", "Yes", "No"), shortcutsFor(false, listOf("Yes", "No")))
 }
