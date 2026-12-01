@@ -48,4 +48,33 @@ class LongMessagesTest {
         assertEquals(PREVIEW_CHARS, previewBudget(1f))
         assertTrue(previewBudget(1.33f) < PREVIEW_CHARS)
     }
+
+    @Test fun aLongListOfShortLinesGetsReadMore() {
+        // 30 items of ~10 characters: 330 characters, but 30 lines, far over 18.
+        val list = (1..30).joinToString("\n") { "- item $it" }
+        val text = "Here are the steps:\n\n$list"
+        val p = messagePreview(text)
+        assertTrue(p.truncated)
+        assertTrue(p.text.startsWith("Here are the steps:"))
+        assertTrue(p.text.lines().size <= PREVIEW_LINES)
+    }
+
+    @Test fun aTallOnlyParagraphIsCutAtALine() {
+        val list = (1..40).joinToString("\n") { "- item $it" }
+        val p = messagePreview(list)
+        assertTrue(p.truncated)
+        assertTrue(p.text.endsWith("…"))
+        assertTrue(p.text.startsWith("- item 1\n- item 2"))
+        assertTrue(p.text.lines().size <= PREVIEW_LINES)
+    }
+
+    @Test fun aFewShortLinesStayWhole() {
+        val text = (1..10).joinToString("\n") { "- item $it" }
+        assertEquals(MessagePreview(text, false), messagePreview(text))
+    }
+
+    @Test fun weightChargesAWholeLinePerLine() {
+        assertEquals(60, displayWeight("a\nb", 30))
+        assertEquals(60, displayWeight("x".repeat(31), 30))
+    }
 }
