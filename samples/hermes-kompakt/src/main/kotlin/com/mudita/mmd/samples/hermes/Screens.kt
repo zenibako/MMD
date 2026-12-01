@@ -387,8 +387,6 @@ fun ChatScreen(
     var working by remember { mutableStateOf<String?>("Loading…") }
     // The thinking verb on show, so the next one differs.
     var thinkingVerb by remember { mutableStateOf<String?>(null) }
-    // When this app's turn began, for the elapsed time on the status line.
-    var turnStartedAt by remember { mutableStateOf(0L) }
     // What your next message replies to; sent as the gateway's [Replying to…: "…"] pointer.
     var replyTo by remember { mutableStateOf<ReplyTarget?>(null) }
     // The message whose long-press actions are open.
@@ -548,7 +546,6 @@ fun ChatScreen(
         // Hermes's own words for the model at work; the indicator beside it ticks once a second.
         thinkingVerb = nextThinkingVerb(thinkingVerb)
         working = thinkingLine(thinkingVerb!!)
-        turnStartedAt = System.currentTimeMillis()
         sending = true
         // The model this chat should answer with, to notice a fallback.
         val expected = selection?.model
@@ -1086,7 +1083,18 @@ fun ChatScreen(
                     else -> EventLine(m.label, m.text)
                 }
             }
-            live?.let { text -> item(key = "live") { MessageBubble(text, mine = false, time = null, markdown = true) } }
+            // The reply still arriving: cut like any other, and Read more shows what's come so far.
+            live?.let { text ->
+                item(key = "live") {
+                    MessageBubble(
+                        text,
+                        mine = false,
+                        time = null,
+                        markdown = true,
+                        onReadMore = { readerMessage = ChatMessage("assistant", text, System.currentTimeMillis()) },
+                    )
+                }
+            }
             approval?.let { request ->
                 item(key = "approval") {
                     ApprovalCard(
@@ -1117,24 +1125,21 @@ fun ChatScreen(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Something is running (this turn, or one in another window): a small arc that
-                // steps with each update, like Hermes's spinner, and this turn's elapsed time,
-                // which ticks every 10 seconds (so the panel redraws at most that often).
+                // Something is running (this turn, or one in another window): a small arc, like
+                // Hermes's spinner, that steps with each new status and every 5 seconds between
+                // them (so the panel redraws at most that often while Hermes is quiet).
                 val ownTurn = sending && approval == null && working != null && forkStatus == null
                 val active = ownTurn || (it == remoteStatus && remoteStatus != null && working == null)
-                var elapsed by remember { mutableStateOf(0L) }
-                LaunchedEffect(ownTurn, turnStartedAt) {
-                    elapsed = 0L
-                    while (ownTurn) {
-                        elapsed = System.currentTimeMillis() - turnStartedAt
-                        delay(ELAPSED_TICK_MS - elapsed % ELAPSED_TICK_MS)
+                var step by remember { mutableStateOf(0) }
+                LaunchedEffect(it, active) {
+                    step++
+                    while (active) {
+                        delay(ACTIVITY_STEP_MS)
+                        step++
                     }
                 }
-                val suffix = if (ownTurn) elapsedSuffix(elapsed) else ""
-                var step by remember { mutableStateOf(0) }
-                LaunchedEffect(it, suffix) { step++ }
                 if (active) ActivityIndicator(step, Modifier.padding(end = 8.dp))
-                TextMMD(it + suffix, modifier = Modifier.weight(1f).padding(vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                TextMMD(it, modifier = Modifier.weight(1f).padding(vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (historyFailed && !sending) {
                     BarIcon(Icons.Outlined.Refresh, "Retry") {
                         historyLoaded = false

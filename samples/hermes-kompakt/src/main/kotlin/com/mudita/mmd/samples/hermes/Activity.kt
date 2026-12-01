@@ -74,19 +74,8 @@ fun toolLine(tool: String, preview: String): String? {
     }
 }
 
-/**
- * How long the turn has run, in whole 10-second steps, for the status line: "" under 10 s,
- * then " · 0:10", " · 0:20", … " · 1:30".
- */
-fun elapsedSuffix(elapsedMs: Long): String {
-    val tens = (elapsedMs / ELAPSED_TICK_MS).coerceAtLeast(0)
-    if (tens == 0L) return ""
-    val s = tens * 10
-    return " · %d:%02d".format(s / 60, s % 60)
-}
-
-/** How often the elapsed time (and the indicator beside it) steps. */
-const val ELAPSED_TICK_MS = 10_000L
+/** How often the activity indicator steps while no new status arrives. */
+const val ACTIVITY_STEP_MS = 5_000L
 
 /** [buffer] without a commentary [text] that was also streamed as deltas. */
 fun withoutCommentary(buffer: String, text: String): String {

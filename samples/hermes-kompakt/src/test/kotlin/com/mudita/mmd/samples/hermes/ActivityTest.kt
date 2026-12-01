@@ -59,13 +59,7 @@ class ActivityEventsTest {
 }
 
 class ElapsedAndInterimTest {
-    @Test fun elapsedTicksInTensOfSeconds() {
-        assertEquals("", elapsedSuffix(9_999))
-        assertEquals(" · 0:10", elapsedSuffix(10_000))
-        assertEquals(" · 0:50", elapsedSuffix(59_000))
-        assertEquals(" · 1:30", elapsedSuffix(95_000))
-        assertEquals(" · 12:00", elapsedSuffix(720_400))
-    }
+    @Test fun theIndicatorStepsEveryFiveSeconds() = assertEquals(5_000L, ACTIVITY_STEP_MS)
 
     @Test fun streamedCommentaryLeavesTheReplyBuffer() {
         assertEquals("The answer.", withoutCommentary("Let me look. The answer.", "Let me look."))

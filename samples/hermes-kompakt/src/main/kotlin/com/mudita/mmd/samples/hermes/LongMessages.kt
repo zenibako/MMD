@@ -21,9 +21,11 @@ fun displayWeight(text: String, lineChars: Int): Int =
 data class MessagePreview(val text: String, val truncated: Boolean)
 
 /**
- * The opening of [text] that fits [budget] characters: whole paragraphs (blank-line separated)
- * while they fit, always at least the first one. Only a first paragraph far over the budget is
- * cut inside, at a sentence or word end, with "…". Code blocks count as one paragraph.
+ * The opening of [text] that fits [budget]: whole paragraphs (blank-line separated) while they
+ * fit; then, from the paragraph that doesn't, its whole lines while they fit, so a list is cut
+ * between items. Anything over the budget is cut, the first paragraph included; a line longer
+ * than the room left is cut inside, at a sentence or word, with "…". A code block is only
+ * entered when it's the first thing in the message.
  */
 fun messagePreview(text: String, budget: Int = PREVIEW_CHARS): MessagePreview {
     val lineChars = (budget / PREVIEW_LINES).coerceAtLeast(1)
@@ -34,16 +36,23 @@ fun messagePreview(text: String, budget: Int = PREVIEW_CHARS): MessagePreview {
     var used = 0
     for (p in paragraphs) {
         // A blank line between paragraphs costs a line.
-        val cost = displayWeight(p, lineChars) + if (kept.isEmpty()) 0 else lineChars
-        if (kept.isNotEmpty() && used + cost > budget) break
-        kept += p
-        used += cost
+        val gap = if (kept.isEmpty()) 0 else lineChars
+        val cost = displayWeight(p, lineChars) + gap
+        if (used + cost <= budget) {
+            kept += p
+            used += cost
+            continue
+        }
+        val room = budget - used - gap
+        val isCode = p.trimStart().startsWith("```")
+        if ((kept.isEmpty() || (!isCode && room >= lineChars)) && room > 0) {
+            cutByLines(p, room, lineChars)?.let { kept += it }
+        }
+        break
     }
-    val first = kept.first()
-    if (kept.size == 1 && displayWeight(first, lineChars) > budget * 3 / 2) {
-        return MessagePreview(cutByLines(first, budget, lineChars), true)
-    }
-    return MessagePreview(kept.joinToString("\n\n"), kept.size < paragraphs.size)
+    if (kept.isEmpty()) kept += cutInside(paragraphs.first(), budget)
+    val shown = kept.joinToString("\n\n")
+    return MessagePreview(shown, true)
 }
 
 /** Paragraphs separated by blank lines, keeping ``` code blocks whole. */
@@ -66,10 +75,11 @@ fun splitParagraphs(text: String): List<String> {
 }
 
 /**
- * The opening of one tall paragraph: whole lines while they fit [budget], then, if the next line
- * alone is long, as much of it as fits, cut at a sentence or word; "…" at the end.
+ * The opening of one paragraph that fits [budget]: whole lines (list items, table rows) while
+ * they fit, then as much of the next line as fits when it's long, cut at a sentence or word
+ * with "…". Null when not even a line's start fits.
  */
-private fun cutByLines(paragraph: String, budget: Int, lineChars: Int): String {
+private fun cutByLines(paragraph: String, budget: Int, lineChars: Int): String? {
     val kept = mutableListOf<String>()
     var used = 0
     for (line in paragraph.lines()) {
@@ -80,21 +90,20 @@ private fun cutByLines(paragraph: String, budget: Int, lineChars: Int): String {
             continue
         }
         val room = budget - used
-        if (room >= lineChars * 2 && line.length > room) kept += cutInside(line, room).removeSuffix("…")
+        if (room >= lineChars && line.length > room) kept += cutInside(line, room)
         break
     }
-    if (kept.isEmpty()) return cutInside(paragraph, budget)
-    return kept.joinToString("\n").trimEnd() + "…"
+    return kept.joinToString("\n").trimEnd().ifEmpty { null }
 }
 
 private fun cutInside(paragraph: String, budget: Int): String {
-    val head = paragraph.substring(0, budget)
+    val head = paragraph.take(budget)
     val sentence = Regex("""[.!?]["')\]]?\s""").findAll(head).lastOrNull()?.range?.last
     val cut = when {
         sentence != null && sentence > budget / 2 -> sentence
         else -> head.lastIndexOf(' ').takeIf { it > budget / 2 } ?: budget
     }
-    return paragraph.substring(0, cut).trimEnd() + "…"
+    return paragraph.take(cut).trimEnd() + "…"
 }
 
 /** The preview budget for the Text size choice: larger text, fewer characters. */

@@ -19,11 +19,35 @@ class LongMessagesTest {
         assertEquals(listOf(para(1, 40), para(2, 40)).joinToString("\n\n"), p.text)
     }
 
-    @Test fun alwaysKeepsTheFirstParagraphWhenItIsNotFarOver() {
+    @Test fun aFirstParagraphJustOverTheLimitIsCutToo() {
         val text = para(1, 120) + "\n\n" + para(2, 10)
         val p = messagePreview(text, 100)
-        assertEquals(para(1, 120), p.text)
         assertTrue(p.truncated)
+        assertTrue(p.text.endsWith("…"))
+        assertTrue(p.text.length <= 101)
+    }
+
+    @Test fun anyReplyOverTheLimitIsCut() {
+        val one = "word ".repeat(130).trim() // one paragraph, ~650 characters
+        val p = messagePreview(one)
+        assertTrue(p.truncated)
+        assertTrue(displayWeight(p.text, 30) <= PREVIEW_CHARS)
+    }
+
+    @Test fun listsAreCutBetweenItems() {
+        val list = (1..30).joinToString("\n") { "- item $it" }
+        val p = messagePreview("Intro.\n\n$list")
+        assertTrue(p.truncated)
+        val shown = p.text.lines()
+        assertEquals("Intro.", shown.first())
+        assertTrue(shown.drop(2).all { Regex("- item \\d+").matches(it) })
+        assertTrue(shown.size in 10..PREVIEW_LINES)
+    }
+
+    @Test fun codeBlocksAfterTheStartAreNotSplit() {
+        val code = "```\n" + (1..30).joinToString("\n") { "line $it" } + "\n```"
+        val p = messagePreview("Intro.\n\n$code")
+        assertEquals(MessagePreview("Intro.", true), p)
     }
 
     @Test fun aHugeFirstParagraphIsCutAtASentenceOrWord() {
@@ -63,8 +87,8 @@ class LongMessagesTest {
         val list = (1..40).joinToString("\n") { "- item $it" }
         val p = messagePreview(list)
         assertTrue(p.truncated)
-        assertTrue(p.text.endsWith("…"))
         assertTrue(p.text.startsWith("- item 1\n- item 2"))
+        assertTrue(p.text.lines().last().matches(Regex("- item \\d+")))
         assertTrue(p.text.lines().size <= PREVIEW_LINES)
     }
 
