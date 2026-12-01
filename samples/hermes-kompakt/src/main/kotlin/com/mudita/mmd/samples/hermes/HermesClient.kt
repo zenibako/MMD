@@ -76,6 +76,15 @@ sealed interface ChatEvent {
     data class Failed(val reason: String, val connectionLost: Boolean = false) : ChatEvent
     /** The run is waiting for you to allow a tool call. */
     data class Approval(val request: ApprovalRequest) : ChatEvent
+
+    /** The model's own note between steps (`assistant.commentary`), not part of the reply. */
+    data class Commentary(val text: String) : ChatEvent
+
+    /** The model finished a round of reasoning (`tool.progress` for `_thinking`). */
+    data object Reasoned : ChatEvent
+
+    /** Hermes queued the turn behind another (`run.queued`). */
+    data object Queued : ChatEvent
 }
 
 class HermesApiException(val code: Int, message: String) : IOException(message)

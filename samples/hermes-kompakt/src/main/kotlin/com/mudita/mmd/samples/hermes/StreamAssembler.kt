@@ -28,8 +28,13 @@ class StreamAssembler {
             // The session stream names the tool in `tool_name` (Hermes 0.23), older frames in `name`.
             "tool.started", "tool.completed", "tool.failed" -> {
                 val tool = data.str("tool_name", "name", "tool")
-                if (tool.isEmpty()) emptyList() else listOf(ChatEvent.Tool(tool, name.substringAfter('.')))
+                if (tool.isEmpty()) emptyList() else listOf(ChatEvent.Tool(tool, name.substringAfter('.'), data.str("preview")))
             }
+            // The session stream reports a finished round of reasoning as progress of "_thinking".
+            "tool.progress" ->
+                if (data.str("tool_name").startsWith("_thinking")) listOf(ChatEvent.Reasoned) else emptyList()
+            "assistant.commentary" -> data.str("text").let { if (it.isBlank()) emptyList() else listOf(ChatEvent.Commentary(it)) }
+            "run.queued" -> listOf(ChatEvent.Queued)
             // Named progress frames (platforms.api_server.tool_progress_events).
             "hermes.tool.progress" -> listOf(
                 ChatEvent.Tool(

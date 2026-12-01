@@ -385,6 +385,8 @@ fun ChatScreen(
         mutableStateOf(TextFieldValue(saved, TextRange(saved.length)))
     }
     var working by remember { mutableStateOf<String?>("Loading…") }
+    // The thinking verb on show, so the next one differs.
+    var thinkingVerb by remember { mutableStateOf<String?>(null) }
     // What your next message replies to; sent as the gateway's [Replying to…: "…"] pointer.
     var replyTo by remember { mutableStateOf<ReplyTarget?>(null) }
     // The message whose long-press actions are open.
@@ -541,8 +543,9 @@ fun ChatScreen(
         approvalNote = null
         // You just sent it: show it, even if you had scrolled up.
         followBottom = true
-        // Static: no dots or spinner, which would redraw the E Ink screen.
-        working = "Thinking…"
+        // Hermes's own words for the model at work; the indicator beside it ticks once a second.
+        thinkingVerb = nextThinkingVerb(thinkingVerb)
+        working = thinkingLine(thinkingVerb!!)
         sending = true
         // The model this chat should answer with, to notice a fallback.
         val expected = selection?.model
@@ -558,8 +561,14 @@ fun ChatScreen(
                             is ChatEvent.Tool -> {
                                 // A tool finishing means the run got past the approval.
                                 if (e.phase == "completed" || e.phase == "failed") approvalMovedOn()
-                                working = "Working: ${e.name}…" + if (e.detail.isNotBlank()) " ${e.detail}" else ""
                                 usedTools += e.name
+                                if (e.phase == "started" || e.phase == "progress") {
+                                    toolLine(e.name, e.detail)?.let { working = it }
+                                } else {
+                                    // Back to the model, which reads the result: a new verb, as the CLI.
+                                    thinkingVerb = nextThinkingVerb(thinkingVerb)
+                                    working = thinkingLine(thinkingVerb!!)
+                                }
                             }
                             // Redraw only when a paragraph completes.
                             is ChatEvent.Delta -> {
@@ -590,6 +599,12 @@ fun ChatScreen(
                                 if (shownTitle.isBlank()) refreshTitle()
                                 refreshSessionRow()
                             }
+                            is ChatEvent.Commentary -> if (live == null) commentaryLine(e.text)?.let { working = it }
+                            is ChatEvent.Reasoned -> if (live == null && approval == null) {
+                                thinkingVerb = nextThinkingVerb(thinkingVerb)
+                                working = thinkingLine(thinkingVerb!!)
+                            }
+                            is ChatEvent.Queued -> working = "Queued behind another turn…"
                             is ChatEvent.Approval -> {
                                 approval = e.request
                                 approvalNote = null
@@ -1085,7 +1100,12 @@ fun ChatScreen(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextMMD(it, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+                // Something is running (this turn, or one in another window): a small arc that
+                // steps once a second, like Hermes's spinner, in a 16 dp box (one small redraw).
+                val active = (sending && approval == null && working != null && forkStatus == null) ||
+                    (it == remoteStatus && remoteStatus != null && working == null)
+                if (active) ActivityIndicator(Modifier.padding(end = 8.dp))
+                TextMMD(it, modifier = Modifier.weight(1f).padding(vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (historyFailed && !sending) {
                     BarIcon(Icons.Outlined.Refresh, "Retry") {
                         historyLoaded = false

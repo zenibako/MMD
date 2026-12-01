@@ -123,7 +123,7 @@ class StreamAssemblerTest {
 class StreamToolNameTest {
     @Test fun sessionStreamToolEventsUseToolName() {
         val events = StreamAssembler().accept("tool.started", JSONObject("""{"message_id":"m","tool_name":"terminal","preview":"echo hello"}"""))
-        assertEquals(listOf(ChatEvent.Tool("terminal", "started")), events)
+        assertEquals(listOf(ChatEvent.Tool("terminal", "started", "echo hello")), events)
     }
 
     @Test fun namelessToolEventsAreDropped() {
