@@ -3,9 +3,9 @@ package com.mudita.mmd.samples.hermes
 /** The quick replies in the shortcut bar above the message field. */
 val DEFAULT_SHORTCUTS = listOf("Yes", "No", "Continue")
 
-/** The shortcut bar's buttons: the quick replies, plus "@" where mentions route. */
-fun shortcutsFor(mentionChat: Boolean): List<String> =
-    (if (mentionChat) listOf("@", "/") else listOf("/")) + DEFAULT_SHORTCUTS
+/** The shortcut bar's buttons: the quick replies (fitted to the last reply), plus "@" where mentions route. */
+fun shortcutsFor(mentionChat: Boolean, suggested: List<String> = emptyList()): List<String> =
+    (if (mentionChat) listOf("@", "/") else listOf("/")) + quickReplies(suggested)
 
 /**
  * [text] with [shortcut] inserted at [cursor] and the new cursor: "@" goes in as typed (it opens

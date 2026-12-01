@@ -75,7 +75,7 @@ fun toolLine(tool: String, preview: String): String? {
 }
 
 /** How often the activity indicator steps while no new status arrives. */
-const val ACTIVITY_STEP_MS = 5_000L
+const val ACTIVITY_STEP_MS = 1_000L
 
 /** [buffer] without a commentary [text] that was also streamed as deltas. */
 fun withoutCommentary(buffer: String, text: String): String {

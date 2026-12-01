@@ -373,7 +373,7 @@ fun MessageBubble(
 /**
  * Activity, drawn for E Ink: a quarter-open ring in a 16 dp box that turns 60° a [step] (Hermes's
  * "pulse" spinner, ◜◠◝◞◡◟). It moves when the status line changes and every
- * 5 seconds between changes, one small partial refresh each.
+ * second between changes, one small partial refresh each.
  */
 @Composable
 fun ActivityIndicator(step: Int, modifier: Modifier = Modifier) {

@@ -1126,8 +1126,8 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Something is running (this turn, or one in another window): a small arc, like
-                // Hermes's spinner, that steps with each new status and every 5 seconds between
-                // them (so the panel redraws at most that often while Hermes is quiet).
+                // Hermes's spinner, that steps with each new status and every second between
+                // them (one 16 dp partial refresh a second while Hermes is quiet).
                 val ownTurn = sending && approval == null && working != null && forkStatus == null
                 val active = ownTurn || (it == remoteStatus && remoteStatus != null && working == null)
                 var step by remember { mutableStateOf(0) }
@@ -1206,7 +1206,18 @@ fun ChatScreen(
             // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
             // the send button) sends. Hidden while mention suggestions use the space.
             if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
-                ShortcutBar(shortcutsFor(mentionChat)) { shortcut ->
+                // Quick replies fitted to the agent's last message (its options, Yes/No for a
+                // yes/no question, Continue when it stopped short); the defaults otherwise.
+                val lastTurn = messages.lastOrNull { it.kind == MessageKind.CONVERSATION && !it.interim }
+                val suggested = remember(lastTurn, failure, sending) {
+                    when {
+                        sending -> emptyList()
+                        failure != null -> suggestReplies("", cutOff = true)
+                        lastTurn == null || lastTurn.role == "user" -> emptyList()
+                        else -> suggestReplies(lastTurn.text)
+                    }
+                }
+                ShortcutBar(shortcutsFor(mentionChat, suggested)) { shortcut ->
                     // "/" lists every command in a sheet rather than typing a slash.
                     if (shortcut == "/") {
                         commandsSheet = true

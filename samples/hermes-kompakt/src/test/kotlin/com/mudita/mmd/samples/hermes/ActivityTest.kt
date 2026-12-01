@@ -59,7 +59,7 @@ class ActivityEventsTest {
 }
 
 class ElapsedAndInterimTest {
-    @Test fun theIndicatorStepsEveryFiveSeconds() = assertEquals(5_000L, ACTIVITY_STEP_MS)
+    @Test fun theIndicatorStepsEverySecond() = assertEquals(1_000L, ACTIVITY_STEP_MS)
 
     @Test fun streamedCommentaryLeavesTheReplyBuffer() {
         assertEquals("The answer.", withoutCommentary("Let me look. The answer.", "Let me look."))
