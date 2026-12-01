@@ -35,8 +35,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import com.mudita.mmd.components.text.TextMMD
 
 /**
- * The reader's text-selection menu, named as in the Hermes WebUI: Reply with selection, Refine
- * and Copy, in place of the system toolbar. Compose's selection only hands out "copy", so the selected text is read by copying
+ * The reader's text-selection menu: Reply (quoting just the selection) and Copy, in place of
+ * the system toolbar. Compose's selection only hands out "copy", so the selected text is read by copying
  * it and putting back what the clipboard held before.
  */
 class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
@@ -81,10 +81,10 @@ class ReaderTextToolbar(private val clipboard: ClipboardManager) : TextToolbar {
 
 /** The menu over the selection: outlined buttons stacked in a white box with a black border. */
 @Composable
-fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit, onRefine: (String) -> Unit) {
+fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit) {
     val (rect, _) = toolbar.request ?: return
     Popup(popupPositionProvider = AboveSelection(rect), onDismissRequest = { toolbar.hide() }) {
-        // Stacked: "Reply with selection" alone is about half the screen's width.
+        // Stacked, full-width buttons: easy to hit on E Ink.
         Column(
             Modifier
                 .width(IntrinsicSize.Max)
@@ -93,8 +93,7 @@ fun ReaderSelectionMenu(toolbar: ReaderTextToolbar, onReply: (String) -> Unit, o
                 .padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MenuButton("Reply with selection") { toolbar.takeSelection()?.let(onReply) }
-            MenuButton("Refine") { toolbar.takeSelection()?.let(onRefine) }
+            MenuButton("Reply") { toolbar.takeSelection()?.let(onReply) }
             MenuButton("Copy") { toolbar.copy() }
         }
     }

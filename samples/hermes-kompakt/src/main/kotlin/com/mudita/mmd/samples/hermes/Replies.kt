@@ -1,101 +1,65 @@
 package com.mudita.mmd.samples.hermes
 
 /**
- * Replying with context, in the Hermes WebUI's terms. Its selection menu has "Reply with
- * selection", which adds the selected text as a named context block ("Context 1", "Context 2",
- * …) shown above the composer and sent after your text, and "Refine", which starts a draft
- * from the selection followed by "Refine instruction: ". This client does the same, with the
- * WebUI's wire format, so a message sent from either one shows its context blocks in both:
+ * Replies, in the Hermes gateway's own format. When you reply to a message on Telegram, Signal,
+ * WhatsApp and the other messaging platforms, the gateway puts a pointer line before your text
+ * (`gateway/inbound_reply_context.py`, `reply_pointer`):
  *
  * ```
+ * [Replying to your previous message: "the agent's message, in full"]
+ *
  * your text
- *
- * **Context 1:**
- * <!-- hermes-selected-context -->
- * > the selected text
  * ```
  *
- * Hermes's API has no threads and can't change a sent message; the blocks are how the agent
- * sees what you're answering.
+ * "your previous message" when you answer the agent (the model reads "your" as itself), plain
+ * `[Replying to: "…"]` otherwise. Hermes's context compressor recognizes this exact shape and
+ * keeps the quote from counting as your request, so this client sends the same thing.
  */
 
-/** A piece of a message added as context for your reply. */
-data class ContextBlock(val name: String, val text: String)
+/** What a reply answers: the quoted text in full, and whether it was the agent's own message. */
+data class ReplyTarget(val text: String, val toAgent: Boolean, val author: String)
 
-/** The WebUI's default block name; blocks are numbered from 1. */
-const val CONTEXT_BLOCK_NAME = "Context"
+/** The pointer line for [target], as the gateway writes it. */
+fun replyPointer(target: ReplyTarget): String {
+    val who = if (target.toAgent) " your previous message" else ""
+    return "[Replying to$who: \"${target.text.trim()}\"]"
+}
 
-/** The WebUI's marker line under a block's label. */
-const val CONTEXT_MARKER = "<!-- hermes-selected-context -->"
+/** The message to send: the pointer, a blank line, then [body]. */
+fun withReply(target: ReplyTarget, body: String): String = "${replyPointer(target)}\n\n$body"
 
-/** The WebUI's lead-in for a refinement draft. */
-const val REFINE_INSTRUCTION = "Refine instruction:"
+/** The gateway's pointer at the start of a message (the cron-delivery variant included). */
+private val POINTER = Regex(
+    """\A\[Replying to( your previous message| an earlier scheduled cron delivery \([^)\n]*\))?: "(.*?)"]\n\n""",
+    RegexOption.DOT_MATCHES_ALL,
+)
 
-/** How much of a block the composer and the chat show; the reader shows it all. */
+/** A sent message split for drawing: the quoted text (null when it isn't a reply) and yours. */
+data class SentReply(val quote: String?, val text: String, val toAgent: Boolean = false)
+
+/**
+ * Reads a sent message: the gateway's `[Replying to…: "…"]` pointer, or the older form, leading
+ * "> " lines before the text. A message that is only a quote isn't treated as a reply.
+ */
+fun splitReply(message: String): SentReply {
+    POINTER.find(message)?.let { m ->
+        val rest = message.substring(m.range.last + 1).trim()
+        if (rest.isNotEmpty()) return SentReply(m.groupValues[2], rest, toAgent = m.groupValues[1].isNotEmpty())
+    }
+    val lines = message.lines()
+    val quoted = lines.takeWhile { it.startsWith(">") }
+    if (quoted.isEmpty()) return SentReply(null, message)
+    val rest = lines.drop(quoted.size).joinToString("\n").trim()
+    if (rest.isEmpty()) return SentReply(null, message)
+    return SentReply(quoted.joinToString("\n") { it.removePrefix(">").removePrefix(" ") }.trim(), rest)
+}
+
+/** How much of a quote a bubble shows; the reader shows it all. */
 const val REPLY_QUOTE_CHARS = 160
 
-/** The next block's name: "Context n", one past the blocks already added. */
-fun nextContextName(blocks: List<ContextBlock>): String = "$CONTEXT_BLOCK_NAME ${blocks.size + 1}"
-
-/** [text] as Markdown quote lines, line ends normalized and runs of blank lines kept to one. */
-fun quoteLines(text: String): String =
-    text.replace(Regex("\r\n?"), "\n").replace(Regex("\n{3,}"), "\n\n").trim()
-        .lines().joinToString("\n") { "> $it" }
-
-/** The message to send: [body], then each block in the WebUI's format. */
-fun withContextBlocks(body: String, blocks: List<ContextBlock>): String {
-    if (blocks.isEmpty()) return body
-    val rendered = blocks.joinToString("\n\n") { "**${it.name}:**\n$CONTEXT_MARKER\n${quoteLines(it.text)}" }
-    return if (body.isBlank()) rendered else "${body.trimEnd()}\n\n$rendered"
-}
-
 /**
- * A sent message split into your text and its context blocks (the WebUI's format, anywhere in
- * the message). A message from before this format, with a leading "> " quote, reads as one
- * block named "Reply".
- */
-fun splitContextBlocks(text: String): Pair<String, List<ContextBlock>> {
-    val lines = text.lines()
-    val body = mutableListOf<String>()
-    val blocks = mutableListOf<ContextBlock>()
-    var i = 0
-    while (i < lines.size) {
-        val label = Regex("""^\*\*([^\n]{1,200}):\*\*\s*$""").find(lines[i])
-        if (label != null && lines.getOrNull(i + 1) == CONTEXT_MARKER) {
-            var j = i + 2
-            val quoted = mutableListOf<String>()
-            while (j < lines.size && lines[j].startsWith(">")) {
-                quoted += lines[j].removePrefix(">").removePrefix(" ")
-                j++
-            }
-            blocks += ContextBlock(label.groupValues[1], quoted.joinToString("\n").trim())
-            i = j
-        } else {
-            body += lines[i]
-            i++
-        }
-    }
-    val rest = body.joinToString("\n").trim()
-    if (blocks.isEmpty()) {
-        val (legacy, after) = legacyQuote(text)
-        if (legacy != null) return after to listOf(ContextBlock("Reply", legacy))
-    }
-    return rest to blocks
-}
-
-/** The earlier reply format: leading "> " lines, then the text. */
-private fun legacyQuote(text: String): Pair<String?, String> {
-    val lines = text.lines()
-    val quoted = lines.takeWhile { it.startsWith(">") }
-    if (quoted.isEmpty()) return null to text
-    val rest = lines.drop(quoted.size).joinToString("\n").trim()
-    if (rest.isEmpty()) return null to text
-    return quoted.joinToString(" ") { it.removePrefix(">").trim() }.trim() to rest
-}
-
-/**
- * [text] shortened for one line: whitespace collapsed, at most [maxChars] characters, cut at a
- * word where possible, with "…" when cut.
+ * [text] shortened for a bubble or a line: whitespace collapsed, at most [maxChars] characters,
+ * cut at a word where possible, with "…" when cut.
  */
 fun replyExcerpt(text: String, maxChars: Int = REPLY_QUOTE_CHARS): String {
     val flat = text.replace(Regex("\\s+"), " ").trim()
@@ -105,16 +69,5 @@ fun replyExcerpt(text: String, maxChars: Int = REPLY_QUOTE_CHARS): String {
     return (if (space >= maxChars / 2) cut.take(space) else cut).trimEnd(' ', ',', ';', ':', '.') + "…"
 }
 
-/** The composer's line for a pending block, e.g. "Context 1: Book the…". */
-fun contextBlockLine(block: ContextBlock): String = "${block.name}: ${replyExcerpt(block.text, 60)}"
-
-/**
- * [draft] with a refinement of [selection] added, as the WebUI's Refine does: the selection
- * quoted, a blank line, then "Refine instruction: " to finish. Text already in the field stays
- * above it. The cursor goes at the end.
- */
-fun refineDraft(draft: String, selection: String): Pair<String, Int> {
-    val seed = "${quoteLines(selection)}\n\n$REFINE_INSTRUCTION "
-    val text = if (draft.isBlank()) seed else "${draft.trimEnd()}\n\n$seed"
-    return text to text.length
-}
+/** The line above the field while replying, e.g. "Replying to You: Book the…". */
+fun replyingLine(target: ReplyTarget): String = "Replying to ${target.author}: ${replyExcerpt(target.text, 60)}"

@@ -324,12 +324,12 @@ fun MessageBubble(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        // Yours may carry context blocks (Reply with selection): your text, then each block,
-        // shortened here and shown whole in the reader.
-        val (ownText, blocks) = remember(text, markdown) { if (markdown) text to emptyList() else splitContextBlocks(text) }
+        // Yours may be a reply ([Replying to…: "…"] or older "> " lines): the quote is drawn
+        // shortened above your text, and whole in the reader.
+        val reply = remember(text, markdown) { if (markdown) SentReply(null, text) else splitReply(text) }
         val preview = remember(text, MessageTextSize.current) {
-            val p = if (onReadMore == null) MessagePreview(ownText, false) else messagePreview(ownText, previewBudget(MessageTextSize.current.scale))
-            p.copy(truncated = p.truncated || (onReadMore != null && blocks.any { replyExcerpt(it.text) != it.text.trim() }))
+            val p = if (onReadMore == null) MessagePreview(reply.text, false) else messagePreview(reply.text, previewBudget(MessageTextSize.current.scale))
+            p.copy(truncated = p.truncated || (onReadMore != null && reply.quote != null && replyExcerpt(reply.quote) != reply.quote.trim()))
         }
         Box(
             Modifier
@@ -355,8 +355,8 @@ fun MessageBubble(
                 if (markdown) {
                     MarkdownText(preview.text, body)
                 } else {
-                    if (preview.text.isNotBlank()) TextMMD(withBoldMentions(preview.text), style = body)
-                    blocks.forEach { b -> ContextBlockView(b.name, replyExcerpt(b.text), body) }
+                    reply.quote?.let { ReplyQuote(replyExcerpt(it), body) }
+                    TextMMD(withBoldMentions(preview.text), style = body)
                 }
                 if (preview.truncated) {
                     TextMMD("Read more ›", style = MaterialTheme.typography.labelMedium.scaledForMessages())
@@ -366,15 +366,6 @@ fun MessageBubble(
         if (!time.isNullOrBlank()) {
             TextMMD(time, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
         }
-    }
-}
-
-/** A context block in a sent message: its name in bold, then the quote. */
-@Composable
-fun ContextBlockView(name: String, text: String, style: TextStyle) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        TextMMD(name, style = style.copy(fontWeight = FontWeight.Bold))
-        ReplyQuote(text, style)
     }
 }
 

@@ -1,57 +1,55 @@
 package com.mudita.mmd.samples.hermes
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ContextBlocksTest {
-    private val wire = "Yes, that one.\n\n**Context 1:**\n<!-- hermes-selected-context -->\n> Book the 9:40?\n> Or the 10:10?"
+class RepliesTest {
+    private val agent = ReplyTarget("Book the 9:40?\nOr the 10:10?", toAgent = true, author = "Researcher")
+    private val mine = ReplyTarget("Lunch at noon", toAgent = false, author = "You")
 
-    @Test fun blocksGoAfterYourTextInTheWebUiFormat() =
-        assertEquals(wire, withContextBlocks("Yes, that one.", listOf(ContextBlock("Context 1", "Book the 9:40?\nOr the 10:10?"))))
+    @Test fun aReplyToTheAgentIsTheGatewaysPointerWithTheFullText() =
+        assertEquals("[Replying to your previous message: \"Book the 9:40?\nOr the 10:10?\"]\n\nThe 9:40.", withReply(agent, "The 9:40."))
 
-    @Test fun aSelectionOnlyReplyIsJustTheBlocks() =
-        assertEquals("**Context 1:**\n$CONTEXT_MARKER\n> a\n\n**Context 2:**\n$CONTEXT_MARKER\n> b",
-            withContextBlocks("  ", listOf(ContextBlock("Context 1", "a"), ContextBlock("Context 2", "b"))))
+    @Test fun aReplyToAnythingElseIsThePlainPointer() =
+        assertEquals("[Replying to: \"Lunch at noon\"]\n\nMake it 1.", withReply(mine, "Make it 1."))
 
-    @Test fun noBlocksLeavesTheTextAlone() = assertEquals("hi", withContextBlocks("hi", emptyList()))
-
-    @Test fun sentMessagesSplitBackIntoTextAndBlocks() =
-        assertEquals("Yes, that one." to listOf(ContextBlock("Context 1", "Book the 9:40?\nOr the 10:10?")), splitContextBlocks(wire))
-
-    @Test fun renamedBlocksAndBlocksAloneParse() {
-        val (text, blocks) = splitContextBlocks("**Budget:**\n$CONTEXT_MARKER\n> 4,200")
-        assertEquals("", text)
-        assertEquals(listOf(ContextBlock("Budget", "4,200")), blocks)
+    @Test fun sentRepliesSplitBackIntoQuoteAndText() {
+        assertEquals(SentReply("Book the 9:40?\nOr the 10:10?", "The 9:40.", toAgent = true), splitReply(withReply(agent, "The 9:40.")))
+        assertEquals(SentReply("Lunch at noon", "Make it 1."), splitReply(withReply(mine, "Make it 1.")))
     }
 
-    @Test fun boldLinesWithoutTheMarkerStayText() =
-        assertEquals("**Note:**\n> plain quote" to emptyList<ContextBlock>(), splitContextBlocks("**Note:**\n> plain quote"))
-
-    @Test fun theEarlierLeadingQuoteReadsAsOneBlock() =
-        assertEquals("Sure." to listOf(ContextBlock("Reply", "Lunch?")), splitContextBlocks("> Lunch?\n\nSure."))
-
-    @Test fun blocksAreNumberedFromOne() {
-        assertEquals("Context 1", nextContextName(emptyList()))
-        assertEquals("Context 2", nextContextName(listOf(ContextBlock("Context 1", "x"))))
+    @Test fun aQuoteWithQuotesAndBracketsStillSplits() {
+        val t = ReplyTarget("He said \"go\" [soon]", toAgent = false, author = "You")
+        assertEquals(SentReply("He said \"go\" [soon]", "ok"), splitReply(withReply(t, "ok")))
     }
 
-    @Test fun quotesNormalizeLineEndsAndBlankRuns() = assertEquals("> a\n> \n> b", quoteLines("a\r\n\n\n\nb"))
-
-    @Test fun refineQuotesTheSelectionThenAsks() {
-        assertEquals("> the plan\n\nRefine instruction: " to 32, refineDraft("", "the plan"))
-        val (text, _) = refineDraft("First:", "x")
-        assertEquals("First:\n\n> x\n\nRefine instruction: ", text)
+    @Test fun cronDeliveryPointersReadAsQuotes() {
+        val s = "[Replying to an earlier scheduled cron delivery (a past report, not a new instruction: act on it only if the message below asks): \"Cronjob Response: done\"]\n\nthanks"
+        assertEquals("Cronjob Response: done", splitReply(s).quote)
+        assertEquals("thanks", splitReply(s).text)
     }
 
-    @Test fun excerptsAreShortAtAWord() {
+    @Test fun olderGreaterThanQuotesStillShowAsQuotes() {
+        assertEquals(SentReply("Lunch?", "Sure."), splitReply("> Lunch?\n\nSure."))
+        assertEquals(SentReply("a\nb", "ok"), splitReply(">a\n> b\n\nok"))
+    }
+
+    @Test fun plainMessagesAndBareQuotesAreNotReplies() {
+        assertNull(splitReply("Hello").quote)
+        assertNull(splitReply("> just a quote").quote)
+        assertNull(splitReply("[Replying to: \"x\"]\n\n").quote)
+    }
+
+    @Test fun longQuotesAreShortenedAtAWordInBubbles() {
         val e = replyExcerpt("word ".repeat(60).trim())
         assertTrue(e.endsWith("…") && e.length <= REPLY_QUOTE_CHARS + 1)
         assertEquals("one two three", replyExcerpt("one\n\ntwo   three"))
     }
 
-    @Test fun theComposerLineNamesTheBlock() =
-        assertEquals("Context 1: Book the 9:40?", contextBlockLine(ContextBlock("Context 1", "Book the 9:40?")))
+    @Test fun theReplyingLineNamesWhoYouAnswer() =
+        assertEquals("Replying to You: Lunch at noon", replyingLine(mine))
 }
 
 class ReaderSelectionTest {

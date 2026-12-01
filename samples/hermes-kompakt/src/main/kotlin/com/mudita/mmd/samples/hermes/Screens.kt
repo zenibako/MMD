@@ -385,13 +385,16 @@ fun ChatScreen(
         mutableStateOf(TextFieldValue(saved, TextRange(saved.length)))
     }
     var working by remember { mutableStateOf<String?>("Loading…") }
-    // Context blocks for your next message (Reply with selection / Reply with message), sent
-    // after your text in the Hermes WebUI's format; Hermes has no threads.
-    val contextBlocks = remember { mutableStateListOf<ContextBlock>() }
+    // What your next message replies to; sent as the gateway's [Replying to…: "…"] pointer.
+    var replyTo by remember { mutableStateOf<ReplyTarget?>(null) }
     // The message whose long-press actions are open.
     var messageSheet by remember { mutableStateOf<ChatMessage?>(null) }
 
     fun authorOf(m: ChatMessage): String = m.sender ?: if (m.role == "user") "You" else profileName
+
+    // The agent's own replies are "your previous message" to it; yours and other agents' aren't.
+    fun replyTargetFor(m: ChatMessage, text: String) =
+        ReplyTarget(text, toAgent = m.role != "user" && m.sender == null, author = authorOf(m))
 
     // Explicit flags rather than the status text, which changes while a turn runs.
     var historyLoaded by remember { mutableStateOf(false) }
@@ -718,7 +721,7 @@ fun ChatScreen(
 
     fun send(force: Boolean = false) {
         val text = draft.text.trim()
-        if ((text.isEmpty() && contextBlocks.isEmpty()) || !historyLoaded || sending) return
+        if (text.isEmpty() || !historyLoaded || sending) return
         parseSlash(text)?.let { input ->
             draft = TextFieldValue("")
             SettingsStore.setDraft(context, modelKey, "")
@@ -738,8 +741,8 @@ fun ChatScreen(
         focusManager.clearFocus()
         draft = TextFieldValue("")
         SettingsStore.setDraft(context, modelKey, "")
-        val outgoing = withContextBlocks(text, contextBlocks.toList())
-        contextBlocks.clear()
+        val outgoing = replyTo?.let { withReply(it, text) } ?: text
+        replyTo = null
         messages.add(ChatMessage("user", outgoing, System.currentTimeMillis()))
         runTurn(outgoing)
     }
@@ -1039,7 +1042,7 @@ fun ChatScreen(
                             selected = m.id != null && m.id == highlightId,
                             // A long message shows its opening; a tap reads it all.
                             onReadMore = { readerMessage = m },
-                            // Long press: Reply with message, or Edit and resend for your newest (not in read-only chats).
+                            // Long press: Reply, or Edit and resend for your newest (not in read-only chats).
                             onLongPress = if (readOnly) null else ({ messageSheet = m }),
                             // Another agent's name, once at the start of its run of messages.
                             sender = m.sender?.takeUnless {
@@ -1144,10 +1147,7 @@ fun ChatScreen(
             mentionWarning?.let { warning ->
                 MentionWarningLine(warning, onSendAnyway = { send(force = true) }, onEdit = { mentionWarning = null })
             }
-            // Pending context blocks, one line each with Remove, as the WebUI's cards.
-            contextBlocks.toList().forEach { b ->
-                ContextBlockLine(contextBlockLine(b)) { contextBlocks.remove(b) }
-            }
+            replyTo?.let { target -> ReplyingLine(replyingLine(target)) { replyTo = null } }
             // Quick replies above the field; tapping one inserts it at the cursor, and Enter (or
             // the send button) sends. Hidden while mention suggestions use the space.
             if ((query == null || suggestions.isEmpty()) && slashRows.isEmpty()) {
@@ -1209,22 +1209,22 @@ fun ChatScreen(
         }
         messageSheet?.let { m ->
             KompaktSheet(authorOf(m), onDismiss = { messageSheet = null }) {
-                // The whole message as a context block, as Reply with selection does for a part.
-                SheetButton("Reply with message") {
+                // Replies to the whole message (a reply of yours: just your text, not its quote).
+                SheetButton("Reply") {
                     messageSheet = null
-                    contextBlocks.add(ContextBlock(nextContextName(contextBlocks), splitContextBlocks(m.text).first))
+                    replyTo = replyTargetFor(m, splitReply(m.text).text)
                     runCatching { messageFocus.requestFocus() }
                 }
                 // Only your newest message, and not while a turn runs. Hermes's API can't change a
                 // sent message: this puts its text back in the field to send again as a new one
-                // (its context blocks come back as blocks).
+                // (still replying to what it replied to).
                 val newestMine = messages.lastOrNull { it.role == "user" && it.kind == MessageKind.CONVERSATION }
                 if (m.role == "user" && m === newestMine && !sending) {
                     SheetButton("Edit and resend") {
                         messageSheet = null
-                        val (text, blocks) = splitContextBlocks(m.text)
-                        contextBlocks.clear()
-                        contextBlocks.addAll(blocks)
+                        val sent = splitReply(m.text)
+                        val text = sent.text
+                        replyTo = sent.quote?.let { ReplyTarget(it, sent.toAgent, if (sent.toAgent) profileName else "a message") }
                         draft = TextFieldValue(text, TextRange(text.length))
                         SettingsStore.setDraft(context, modelKey, text)
                         commandNote = "Sends as a new message; the original stays."
@@ -1241,18 +1241,10 @@ fun ChatScreen(
                     m.time?.let { timeOfDayLabel(it, java.time.ZoneId.systemDefault(), java.util.Locale.getDefault(), android.text.format.DateFormat.is24HourFormat(context)) },
                 ).joinToString(" · "),
                 onClose = { readerMessage = null },
-                // A selection, as in the WebUI: Reply with selection adds it as a context block;
-                // Refine starts a draft from it ending "Refine instruction: ".
+                // A selection: Reply quotes just that part.
                 onReplyWith = if (readOnly) null else ({ selected ->
                     readerMessage = null
-                    contextBlocks.add(ContextBlock(nextContextName(contextBlocks), selected))
-                    runCatching { messageFocus.requestFocus() }
-                }),
-                onRefine = if (readOnly) null else ({ selected ->
-                    readerMessage = null
-                    val (text, cursor) = refineDraft(draft.text, selected)
-                    draft = TextFieldValue(text, TextRange(cursor))
-                    SettingsStore.setDraft(context, modelKey, text)
+                    replyTo = replyTargetFor(m, selected)
                     runCatching { messageFocus.requestFocus() }
                 }),
             )
@@ -1434,7 +1426,7 @@ private fun MentionSuggestions(suggestions: List<MentionCandidate>, prefix: Stri
 
 /** A held send: one line on what's wrong with a mention, then Edit and Send anyway. */
 @Composable
-private fun ContextBlockLine(text: String, onRemove: () -> Unit) {
+private fun ReplyingLine(text: String, onCancel: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1447,7 +1439,7 @@ private fun ContextBlockLine(text: String, onRemove: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        SmallOutlinedButton("Remove") { onRemove() }
+        SmallOutlinedButton("Cancel") { onCancel() }
     }
 }
 
