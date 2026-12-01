@@ -30,18 +30,18 @@ data class SessionSummary(
     /** Pinned on the server (the same flag the Hermes dashboard's sidebar uses). */
     val pinned: Boolean = false,
 ) {
-    val isReadOnly: Boolean get() = isReadOnlySession(source, title)
+    val isReadOnly: Boolean get() = isReadOnlySession(source, title, id)
 }
 
 /**
  * Whether the app offers a compose bar for a session. API and bot-room sessions take turns from
- * the API, and since Hermes 0.23.4 so does a profile's canonical Bot Chat (a `tui` session): a
+ * the API, and since Hermes 0.23.4 so does a profile's canonical Bot Chat: a
  * turn sent there goes to the live Bot Chat, as `hermes peer dm` does. Other terminal, cron,
  * kanban and messaging sessions stay read-only here ("Continue here" copies them).
  */
-fun isReadOnlySession(source: String, title: String): Boolean = when {
+fun isReadOnlySession(source: String, title: String, sessionId: String = ""): Boolean = when {
     source.isBlank() || source in setOf("api_server", "bot_room") -> false
-    source == "tui" && title.trim() == BOT_CHAT_TITLE -> false
+    isBotChat(source, title, sessionId) -> false
     else -> true
 }
 
@@ -78,6 +78,8 @@ sealed interface ChatEvent {
     data class Failed(val reason: String, val connectionLost: Boolean = false) : ChatEvent
     /** The run is waiting for you to allow a tool call. */
     data class Approval(val request: ApprovalRequest) : ChatEvent
+    data class Clarify(val request: Clarification) : ChatEvent
+    data class ClarifySettled(val target: ClarifyTarget) : ChatEvent
 
     /**
      * The model's own note between steps (`assistant.commentary`), not part of the reply;
@@ -404,8 +406,19 @@ class HermesClient(
         if (code in 200..299) ApprovalOutcome.Answered(choice) else approvalFailure(code, text)
     }
 
+    suspend fun answerClarification(target: ClarifyTarget, answer: String): ApprovalOutcome = withContext(Dispatchers.IO) {
+        val (status, body) = request("POST", "/api/sessions/${enc(target.sessionId)}/prompts/${enc(target.promptId)}",
+            JSONObject(target.answerBody(answer)))
+        when {
+            status in 200..299 -> ApprovalOutcome.Answered(answer)
+            apiErrorCode(body) in setOf("stale_generation", "clarify_not_pending", "not_found") ->
+                ApprovalOutcome.AlreadyResolved
+            else -> ApprovalOutcome.Failed(apiErrorCode(body) ?: "HTTP $status")
+        }
+    }
+
     /**
-     * The session's waiting approvals (`GET /api/sessions/{id}/prompts`). [PromptsResult.Unsupported]
+     * The session's waiting prompts (`GET /api/sessions/{id}/prompts`). [PromptsResult.Unsupported]
      * only when the gateway or profile says it doesn't offer them; any other failure is
      * [PromptsResult.Failed], to retry on the next check.
      */
@@ -417,7 +430,7 @@ class HermesClient(
             Log.i("Hermes", "Session prompts unavailable: HTTP $code ${apiCode.orEmpty()}")
             return@withContext promptsFailure(code, apiCode)
         }
-        runCatching { PromptsResult.Pending(parseSessionPrompts(JSONObject(text), sessionId)) }
+        runCatching { parseSessionPrompts(JSONObject(text), sessionId) }
             .getOrDefault(PromptsResult.Failed)
     }
 

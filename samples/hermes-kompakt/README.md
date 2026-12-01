@@ -115,6 +115,12 @@ choice sheet. The answer goes to `POST /v1/runs/{id}/approval`: `{request_id,
 execution_generation, choice}` when the event carries a generation, otherwise `{choice}` with
 the `request_id`. A prompt already answered elsewhere is reported as such, not as an error.
 
+With the gateway's `session-prompts` plugin enabled for the profile, an agent's
+clarify question appears in the chat with its choices. Tap a choice, select
+multiple choices when offered, or use **Write an answer**. The same card works
+in ordinary sessions and live Bot Chat. Reopening a chat retrieves outstanding
+questions from its prompt list. An answer goes back to the waiting turn.
+
 ## Next steps
 
 * "Stop" for a running turn (`POST /v1/runs/{id}/stop`).

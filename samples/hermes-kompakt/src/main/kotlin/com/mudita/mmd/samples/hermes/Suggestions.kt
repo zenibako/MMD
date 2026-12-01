@@ -6,9 +6,9 @@ package com.mudita.mmd.samples.hermes
  * - it ends with a question → Yes, No;
  * - the last turn failed → Retry (which retries it, as the failure line's button does);
  * - otherwise → Continue.
- * Hermes sends no reply suggestions of its own, and its clarify questions aren't listed by
- * `GET /api/sessions/{id}/prompts` (that route lists terminal-command approvals only), so
- * these come from the reply's text, with no extra model call.
+ * These suggestions use completed reply text. Structured clarify questions arrive on the
+ * live stream or from the session prompts endpoint and carry the choices shown in the
+ * separate question card.
  */
 
 /** At most this many option numbers; the bar also leaves out what doesn't fit its width. */

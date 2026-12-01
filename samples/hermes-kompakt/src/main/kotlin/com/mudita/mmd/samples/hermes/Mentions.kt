@@ -18,8 +18,8 @@ private fun isHandleChar(c: Char) = c.isLetterOrDigit() || c in "._:-"
 val ROOM_WIDE_HANDLES = setOf("all", "everyone")
 
 /** Whether Hermes routes @mentions in this session: bot rooms and the canonical Bot Chat. */
-fun mentionsRoute(source: String, title: String): Boolean =
-    source == "bot_room" || (source == "tui" && title.trim() == BOT_CHAT_TITLE)
+fun mentionsRoute(source: String, title: String, sessionId: String = ""): Boolean =
+    source == "bot_room" || isBotChat(source, title, sessionId)
 
 /** The mention handles for the phone's profiles: the slug, with the default profile as @hermes. */
 fun profileCandidates(profiles: List<Pair<String, String>>): List<MentionCandidate> =

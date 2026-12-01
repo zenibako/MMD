@@ -139,7 +139,7 @@ class SessionPromptsTest {
     )
 
     @Test fun readsAnswerablePrompts() {
-        val p = parseSessionPrompts(body, "api_1").single()
+        val p = parseSessionPrompts(body, "api_1").prompts.single()
         assertEquals("req_1", p.requestId)
         assertEquals(4L, p.generation)
         assertEquals("api_1", p.sessionId)
@@ -148,12 +148,12 @@ class SessionPromptsTest {
     }
 
     @Test fun answerBodyIsExactlyGenerationAndChoice() {
-        val p = parseSessionPrompts(body, "api_1").single()
+        val p = parseSessionPrompts(body, "api_1").prompts.single()
         assertEquals(mapOf("execution_generation" to 4L, "choice" to "deny"), sessionPromptBody(p, "deny"))
     }
 
     @Test fun goneFromTheListMeansHandledElsewhere() {
-        val p = parseSessionPrompts(body, "api_1").single()
+        val p = parseSessionPrompts(body, "api_1").prompts.single()
         assertTrue(stillPending(p, listOf(p)))
         assertFalse(stillPending(p, emptyList()))
         assertFalse(stillPending(p, listOf(p.copy(generation = 5))))
@@ -165,5 +165,36 @@ class SessionPromptsTest {
             approvalFailure(409, """{"error":{"message":"x","code":"approval_owner_unavailable"}}"""),
         )
         assertEquals(ApprovalOutcome.AlreadyResolved, approvalFailure(409, """{"error":{"code":"approval_not_pending"}}"""))
+    }
+}
+
+class ClarificationTest {
+    private val frame = JSONObject("""{"kind":"clarify","prompt_id":"q1","session_id":"tip","execution_generation":6,
+        "question":"Where?","choices":["A, B","C"],"multi_select":true}""")
+
+    @Test fun pollingSeparatesQuestionsFromCommandApprovals() {
+        val body = JSONObject().put("prompts", org.json.JSONArray().put(frame)
+            .put(JSONObject("""{"kind":"approval","prompt_id":"a","execution_generation":6,"command":"pwd"}"""))
+            .put(JSONObject("""{"kind":"unknown","prompt_id":"u","execution_generation":6}""")))
+        val pending = parseSessionPrompts(body, "tip")
+        assertEquals(listOf("a"), pending.prompts.map { it.requestId })
+        val question = pending.questions.single()
+        assertEquals("Where?", question.question)
+        assertEquals(listOf("A, B", "C"), question.choices)
+        assertTrue(question.multiSelect)
+        assertEquals(mapOf("execution_generation" to 6L, "answer" to "another place"),
+            question.target.answerBody("another place"))
+        assertEquals("""["A, B","C"]""", selectedAnswer(question.choices))
+    }
+
+    @Test fun streamedAndRestoredQuestionsHaveTheSameIdentityAndSettlementIsFenced() {
+        val stream = StreamAssembler()
+        val q = (stream.accept("clarify.request", frame).single() as ChatEvent.Clarify).request
+        assertEquals(ClarifyTarget("tip", "q1", 6), q.target)
+        val settled = JSONObject("""{"session_id":"tip","prompt_id":"q1","execution_generation":6}""")
+        assertEquals(listOf(ChatEvent.ClarifySettled(q.target)), stream.accept("clarify.settled", settled))
+        assertFalse(q.target == q.target.copy(generation = 7))
+        assertTrue(stream.accept("clarify.request", settled).isEmpty())
+        assertTrue(stream.accept("clarify.settled", JSONObject("""{"prompt_id":"q1"}""")).isEmpty())
     }
 }

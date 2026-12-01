@@ -343,7 +343,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     // Hermes names a new session from its first message; shown once it has.
     var shownTitle by remember { mutableStateOf(title) }
-    val readOnly = isReadOnlySession(sessionSource, shownTitle.ifBlank { title })
+    val readOnly = isReadOnlySession(sessionSource, shownTitle.ifBlank { title }, sessionId)
     val client = remember {
         val settings = SettingsStore.load(context)
         HermesClient(settings, settings.profile(profileSlug))
@@ -487,6 +487,54 @@ fun ChatScreen(
     var approveSheet by remember { mutableStateOf(false) }
     var answering by remember { mutableStateOf(false) }
 
+    val questions = remember { mutableStateListOf<Clarification>() }
+    var questionRevision by remember { mutableStateOf(0L) }
+    var writingAnswer by remember { mutableStateOf<ClarifyTarget?>(null) }
+    var submittingAnswer by remember { mutableStateOf<ClarifyTarget?>(null) }
+    var questionNote by remember { mutableStateOf<String?>(null) }
+
+    fun showQuestion(question: Clarification) {
+        if (questions.none { it.target == question.target }) {
+            questions.add(question)
+            questionRevision++
+            questionNote = null
+        }
+    }
+
+    fun closeQuestion(target: ClarifyTarget) {
+        if (questions.removeAll { it.target == target }) {
+            questionRevision++
+            if (writingAnswer == target) writingAnswer = null
+            if (submittingAnswer != target) questionNote = "Already handled."
+        }
+    }
+
+    fun answerQuestion(target: ClarifyTarget, answer: String) {
+        if (submittingAnswer != null || questions.none { it.target == target }) return
+        submittingAnswer = target
+        scope.launch {
+            try {
+                when (val result = client.answerClarification(target, answer)) {
+                    is ApprovalOutcome.Answered -> {
+                        closeQuestion(target)
+                        questionNote = "Answer sent."
+                    }
+                    ApprovalOutcome.AlreadyResolved -> {
+                        closeQuestion(target)
+                        questionNote = "Already handled."
+                    }
+                    is ApprovalOutcome.Failed -> questionNote = "Couldn't answer: ${result.message}"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                questionNote = connectionError("Couldn't answer", e)
+            } finally {
+                submittingAnswer = null
+            }
+        }
+    }
+
     // A waiting approval that the run moved past was answered somewhere else.
     fun approvalMovedOn() {
         if (approval != null) {
@@ -541,6 +589,8 @@ fun ChatScreen(
         live = null
         approval = null
         approvalNote = null
+        questionNote = null
+        questionRevision++
         // You just sent it: show it, even if you had scrolled up.
         followBottom = true
         // Hermes's own words for the model at work; the indicator beside it ticks once a second.
@@ -553,6 +603,7 @@ fun ChatScreen(
             try {
                 // Tools this turn used, for the "Used …" line placed before the reply.
                 val usedTools = mutableListOf<String>()
+                val turnQuestions = mutableSetOf<ClarifyTarget>()
                 val buffer = StringBuilder()
                 runCatching {
                     client.chatStream(sessionId, text).collect { e ->
@@ -581,6 +632,7 @@ fun ChatScreen(
                                 }
                             }
                             is ChatEvent.Done -> {
+                                turnQuestions.forEach(::closeQuestion)
                                 toolCallEntry(usedTools, System.currentTimeMillis())?.let { messages.add(it) }
                                 e.finalText?.takeIf { it.isNotBlank() }?.let {
                                     messages.add(
@@ -623,7 +675,13 @@ fun ChatScreen(
                                 approvalNote = null
                                 working = "Waiting for your approval"
                             }
+                            is ChatEvent.Clarify -> {
+                                turnQuestions.add(e.request.target)
+                                showQuestion(e.request)
+                            }
+                            is ChatEvent.ClarifySettled -> closeQuestion(e.target)
                             is ChatEvent.Failed -> {
+                                if (!e.connectionLost) turnQuestions.forEach(::closeQuestion)
                                 live = null
                                 working = null
                                 approval = null
@@ -657,7 +715,7 @@ fun ChatScreen(
 
     // @mentions route only in bot rooms and Bot Chat. Known handles: the phone's profiles and
     // agents that wrote into this chat; a bot room also takes @all and @everyone.
-    val mentionChat = mentionsRoute(sessionSource, shownTitle.ifBlank { title })
+    val mentionChat = mentionsRoute(sessionSource, shownTitle.ifBlank { title }, sessionId)
     val mentionCandidates = remember(mentionChat, messages.size) {
         if (!mentionChat) {
             emptyList()
@@ -677,7 +735,7 @@ fun ChatScreen(
     var messageFocused by remember { mutableStateOf(false) }
     DisposableEffect(readOnly) {
         val handler: (Char?) -> Boolean = handler@{ ch ->
-            if (readOnly || messageFocused) return@handler false
+            if (readOnly || messageFocused || writingAnswer != null) return@handler false
             runCatching { messageFocus.requestFocus() }
             if (ch != null) {
                 val (text, cursor) = appendTyped(draft.text, ch)
@@ -849,7 +907,7 @@ fun ChatScreen(
         }
     }
     // The list's rows: the messages, then the reply streaming in, then a failure line.
-    val rowCount = shown.size + listOf(live, approval, approvalNote, failure).count { it != null }
+    val rowCount = shown.size + questions.size + listOf(live, approval, approvalNote, questionNote, failure).count { it != null }
     // Something new landed below while you were reading further up.
     var unseenBelow by remember { mutableStateOf(false) }
     LaunchedEffect(followBottom) { if (followBottom) unseenBelow = false }
@@ -920,6 +978,7 @@ fun ChatScreen(
         if (!promptsSupported || sending) return
         // A network error (e.g. Tailscale reconnecting) skips this check; the next probe retries.
         // Only cancellation propagates, so neither the open effect nor the loop can crash.
+        val revision = questionRevision
         val pending = try {
             client.sessionPrompts(sessionId)
         } catch (e: CancellationException) {
@@ -928,13 +987,19 @@ fun ChatScreen(
             Log.w("Hermes", "Prompt check failed", e)
             return
         }
+        if (sending || questionRevision != revision) return
         val prompts = when (pending) {
             PromptsResult.Unsupported -> {
                 promptsSupported = false
                 return
             }
             PromptsResult.Failed -> return
-            is PromptsResult.Pending -> pending.prompts
+            is PromptsResult.Pending -> {
+                val targets = pending.questions.map { it.target }.toSet()
+                questions.map { it.target }.filterNot { it in targets }.forEach(::closeQuestion)
+                pending.questions.forEach(::showQuestion)
+                pending.prompts
+            }
         }
         val shownPrompt = approval
         if (shownPrompt?.sessionId != null && !stillPending(shownPrompt, prompts)) {
@@ -948,8 +1013,8 @@ fun ChatScreen(
             approvalNote = null
         }
     }
-    LaunchedEffect(sessionId, historyLoaded) {
-        if (historyLoaded) checkPrompts()
+    LaunchedEffect(sessionId, historyLoaded, sending) {
+        if (historyLoaded && !sending) checkPrompts()
     }
     LaunchedEffect(sessionId, historyLoaded) {
         if (!historyLoaded) return@LaunchedEffect
@@ -1109,6 +1174,12 @@ fun ChatScreen(
                 }
             }
             approvalNote?.let { note -> item(key = "approvalNote") { ToolSummaryLine(note) } }
+            items(questions, key = { "clarify:${it.target.sessionId}:${it.target.generation}:${it.target.promptId}" }) { question ->
+                ClarificationCard(question, enabled = submittingAnswer == null,
+                    onAnswer = { answer -> answerQuestion(question.target, answer) },
+                    onWrite = { writingAnswer = question.target })
+            }
+            questionNote?.let { note -> item(key = "questionNote") { ToolSummaryLine(note) } }
             failure?.let { (_, line) ->
                 item(key = "failure") { FailureLine(line, retryEnabled = !sending) { retry() } }
             }
@@ -1120,7 +1191,7 @@ fun ChatScreen(
         }
         // One quiet line for what needs you or what's happening: this app's turn, an approval
         // waiting (from any surface), work in another window, or a command's result.
-        (forkStatus ?: working ?: approval?.let { "Waiting for your approval" } ?: remoteStatus ?: commandNote)?.let {
+        (forkStatus ?: questions.firstOrNull()?.let { "Waiting for your answer" } ?: working ?: approval?.let { "Waiting for your approval" } ?: remoteStatus ?: commandNote)?.let {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1128,7 +1199,7 @@ fun ChatScreen(
                 // Something is running (this turn, or one in another window): a small arc, like
                 // Hermes's spinner, that steps with each new status and every second between
                 // them (one 16 dp partial refresh a second while Hermes is quiet).
-                val ownTurn = sending && approval == null && working != null && forkStatus == null
+                val ownTurn = sending && approval == null && questions.isEmpty() && working != null && forkStatus == null
                 val active = ownTurn || (it == remoteStatus && remoteStatus != null && working == null)
                 var step by remember { mutableStateOf(0) }
                 LaunchedEffect(it, active) {
@@ -1340,6 +1411,21 @@ fun ChatScreen(
                 }
             }
         }
+        questions.firstOrNull { it.target == writingAnswer }?.let { question ->
+            var answer by androidx.compose.runtime.saveable.rememberSaveable(question.target.promptId, question.target.generation) {
+                mutableStateOf("")
+            }
+            KompaktSheet(question.question, onDismiss = { writingAnswer = null }, cancelFilled = false) {
+                TextFieldMMD(value = answer, onValueChange = { answer = it }, label = { TextMMD("Your answer") },
+                    modifier = Modifier.fillMaxWidth())
+                if (answer.isNotBlank()) {
+                    SheetButton("Send answer", filled = true, enabled = submittingAnswer == null) {
+                        answerQuestion(question.target, answer)
+                    }
+                }
+                questionNote?.let { TextMMD(it) }
+            }
+        }
         approval?.takeIf { approveSheet }?.let { request ->
             KompaktSheet("Approve ${request.tool}?", onDismiss = { approveSheet = false }) {
                 request.approveChoices.forEach { choice ->
@@ -1436,6 +1522,40 @@ private fun ApprovalCard(request: ApprovalRequest, enabled: Boolean, onDeny: () 
             Box(Modifier.weight(1f)) { SheetButton("Deny") { if (enabled) onDeny() } }
             Box(Modifier.weight(1f)) { SheetButton("Approve", filled = true) { if (enabled) onApprove() } }
         }
+    }
+}
+
+@Composable
+private fun ClarificationCard(
+    question: Clarification,
+    enabled: Boolean,
+    onAnswer: (String) -> Unit,
+    onWrite: () -> Unit,
+) {
+    var selected by androidx.compose.runtime.saveable.rememberSaveable(question.target.promptId, question.target.generation) {
+        mutableStateOf(arrayListOf<String>())
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .border(2.dp, Color.Black, RoundedCornerShape(8.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextMMD(question.question, style = MaterialTheme.typography.titleSmall)
+        question.choices.forEach { choice ->
+            if (question.multiSelect) {
+                SheetToggle(choice, choice in selected) { checked ->
+                    if (enabled) selected = ArrayList(if (checked) selected + choice else selected - choice)
+                }
+            } else {
+                SheetButton(choice, enabled = enabled) { onAnswer(choice) }
+            }
+        }
+        if (question.multiSelect && selected.isNotEmpty()) {
+            SheetButton("Send selection", filled = true, enabled = enabled) {
+                onAnswer(selectedAnswer(question.choices.filter { it in selected }))
+            }
+        }
+        SheetButton("Write an answer", enabled = enabled, onClick = onWrite)
     }
 }
 
@@ -1713,14 +1833,14 @@ internal fun KompaktSheet(
 
 /** A stock button: full width, 48 dp, 12 dp corners, 2 dp outline or filled black, 21 sp Black label. */
 @Composable
-internal fun SheetButton(label: String, filled: Boolean = false, onClick: () -> Unit) {
+internal fun SheetButton(label: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .then(if (filled) Modifier.background(Color.Black, shape) else Modifier.border(2.dp, Color.Black, shape))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -127,14 +127,23 @@ fun profileUnknownLine(what: String, slug: String): String =
     "$what. Profile '$slug' isn't on the server; check its name in Settings."
 
 /**
- * The waiting approvals in a `GET /api/sessions/{id}/prompts` answer, for [sessionId]. Each
+ * The waiting prompts in a `GET /api/sessions/{id}/prompts` answer, for [sessionId]. Each
  * carries `prompt_id`, `execution_generation`, `command`, `description` and `choices`; entries
  * missing an id or a generation can't be answered and are left out.
  */
-fun parseSessionPrompts(body: JSONObject, sessionId: String): List<ApprovalRequest> {
-    val prompts = body.optJSONArray("prompts") ?: return emptyList()
-    return (0 until prompts.length()).mapNotNull { i ->
+fun parseSessionPrompts(body: JSONObject, sessionId: String): PromptsResult.Pending {
+    val questions = mutableListOf<Clarification>()
+    val prompts = body.optJSONArray("prompts") ?: return PromptsResult.Pending(emptyList())
+    val approvals = (0 until prompts.length()).mapNotNull { i ->
         val p = prompts.optJSONObject(i) ?: return@mapNotNull null
+        when (p.str("kind")) {
+            "clarify" -> {
+                parseClarification(p, sessionId)?.let(questions::add)
+                return@mapNotNull null
+            }
+            "approval", "" -> Unit
+            else -> return@mapNotNull null
+        }
         val id = p.str("prompt_id")
         val generation = p.opt("execution_generation").let { (it as? Number)?.toLong() ?: it?.toString()?.toLongOrNull() }
         if (id.isEmpty() || generation == null) return@mapNotNull null
@@ -151,6 +160,7 @@ fun parseSessionPrompts(body: JSONObject, sessionId: String): List<ApprovalReque
             sessionId = sessionId,
         )
     }
+    return PromptsResult.Pending(approvals, questions)
 }
 
 /** The body for `POST /api/sessions/{id}/prompts/{prompt_id}`: exactly these two keys. */
@@ -163,7 +173,7 @@ fun stillPending(shown: ApprovalRequest, pending: List<ApprovalRequest>): Boolea
 
 /** What a waiting-approvals check found. */
 sealed interface PromptsResult {
-    data class Pending(val prompts: List<ApprovalRequest>) : PromptsResult
+    data class Pending(val prompts: List<ApprovalRequest>, val questions: List<Clarification> = emptyList()) : PromptsResult
 
     /** The gateway or profile doesn't offer the API: stop asking for this chat. */
     data object Unsupported : PromptsResult

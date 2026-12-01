@@ -87,6 +87,18 @@ class MentionRangesTest {
 }
 
 class BotChatWritableTest {
+    @Test fun stockGatewayOwnedCliBotChatCanComposeAndMention() {
+        val id = "local-" + "0a".repeat(32)
+        val bot = SessionSummary(id, "Bot Chat", "", "cli")
+        assertEquals(false, bot.isReadOnly)
+        assertEquals(true, mentionsRoute(bot.source, bot.title, bot.id))
+        assertEquals(SessionGroup.BOT, sessionGroup(bot))
+        for (other in listOf(bot.copy(id = "terminal-1"), bot.copy(id = "local-unrelated"), bot.copy(title = "Terminal chat"))) {
+            assertEquals(true, other.isReadOnly)
+            assertEquals(false, mentionsRoute(other.source, other.title, other.id))
+        }
+    }
+
     @Test fun botChatIsWritableOtherTerminalSessionsAreNot() {
         assertEquals(false, isReadOnlySession("tui", "Bot Chat"))
         assertEquals(true, isReadOnlySession("tui", "Debug the router"))

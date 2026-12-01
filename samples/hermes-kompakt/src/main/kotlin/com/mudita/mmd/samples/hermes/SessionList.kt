@@ -3,6 +3,12 @@ package com.mudita.mmd.samples.hermes
 /** Title of the hidden, canonical bot session (`hermes peer dm`). */
 const val BOT_CHAT_TITLE = "Bot Chat"
 
+private val LOCAL_SESSION_ID = Regex("local-[0-9a-f]{64}")
+
+/** Legacy TUI and gateway-owned CLI representations of a profile's canonical Bot Chat. */
+fun isBotChat(source: String, title: String, sessionId: String): Boolean =
+    title.trim() == BOT_CHAT_TITLE && (source == "tui" || (source == "cli" && LOCAL_SESSION_ID.matches(sessionId)))
+
 /** What the app shows for a session Hermes hasn't named yet. */
 const val UNTITLED = "New chat"
 

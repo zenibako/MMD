@@ -48,6 +48,8 @@ class StreamAssembler {
             )
             // A tool call waiting on you (Hermes 0.23: answered at POST /v1/runs/{id}/approval).
             "approval.request" -> listOfNotNull(parseApproval(data)?.let { ChatEvent.Approval(it) })
+            "clarify.request" -> listOfNotNull(parseClarification(data)?.let(ChatEvent::Clarify))
+            "clarify.settled" -> listOfNotNull(clarifyTarget(data)?.let(ChatEvent::ClarifySettled))
             // The whole reply (or, for a failed turn, Hermes's account of the failure).
             "assistant.completed" -> {
                 if (completed.isEmpty()) completed = data.str("content", "text")
