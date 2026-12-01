@@ -36,7 +36,7 @@ fun mergeLatest(existing: List<ChatMessage>, page: List<ChatMessage>): List<Chat
 
 /** Whether the newest row ends a turn: an answer (yours, an agent's), not a tool step or notice. */
 fun endsTurn(newest: ChatMessage?): Boolean =
-    newest != null && newest.kind == MessageKind.CONVERSATION && newest.role != "user"
+    newest != null && newest.kind == MessageKind.CONVERSATION && newest.role != "user" && !newest.interim
 
 /** The status line for activity from elsewhere, or null when there's none to show. */
 fun remoteActivityLine(working: Boolean, quietForMs: Long): String? =

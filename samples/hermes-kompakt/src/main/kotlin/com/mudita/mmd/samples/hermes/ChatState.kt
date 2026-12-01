@@ -53,7 +53,7 @@ fun completedReplyAfter(history: List<ChatMessage>, sentText: String): ChatMessa
     val sent = sentText.trim()
     val at = history.indexOfLast { it.role == "user" && it.kind == MessageKind.CONVERSATION && it.text.trim() == sent }
     if (at < 0) return null
-    return history.drop(at + 1).firstOrNull { it.kind == MessageKind.CONVERSATION && it.role != "user" }
+    return history.drop(at + 1).firstOrNull { it.kind == MessageKind.CONVERSATION && it.role != "user" && !it.interim }
 }
 
 // --- The gateway's model for a session ---------------------------------------------------

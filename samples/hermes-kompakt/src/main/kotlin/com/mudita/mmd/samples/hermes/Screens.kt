@@ -387,6 +387,8 @@ fun ChatScreen(
     var working by remember { mutableStateOf<String?>("Loading…") }
     // The thinking verb on show, so the next one differs.
     var thinkingVerb by remember { mutableStateOf<String?>(null) }
+    // When this app's turn began, for the elapsed time on the status line.
+    var turnStartedAt by remember { mutableStateOf(0L) }
     // What your next message replies to; sent as the gateway's [Replying to…: "…"] pointer.
     var replyTo by remember { mutableStateOf<ReplyTarget?>(null) }
     // The message whose long-press actions are open.
@@ -546,6 +548,7 @@ fun ChatScreen(
         // Hermes's own words for the model at work; the indicator beside it ticks once a second.
         thinkingVerb = nextThinkingVerb(thinkingVerb)
         working = thinkingLine(thinkingVerb!!)
+        turnStartedAt = System.currentTimeMillis()
         sending = true
         // The model this chat should answer with, to notice a fallback.
         val expected = selection?.model
@@ -599,7 +602,20 @@ fun ChatScreen(
                                 if (shownTitle.isBlank()) refreshTitle()
                                 refreshSessionRow()
                             }
-                            is ChatEvent.Commentary -> if (live == null) commentaryLine(e.text)?.let { working = it }
+                            // The model's note between steps: a quiet interim line in the chat
+                            // (not the reply), and the status line until the next event.
+                            is ChatEvent.Commentary -> {
+                                messages.add(ChatMessage("assistant", e.text.trim(), System.currentTimeMillis(), interim = true))
+                                if (e.alreadyStreamed) {
+                                    buffer.replace(0, buffer.length, withoutCommentary(buffer.toString(), e.text.trim()))
+                                    live = completedParagraphs(buffer.toString()).ifEmpty { null }
+                                }
+                                if (live == null) commentaryLine(e.text)?.let { working = it }
+                            }
+                            is ChatEvent.Started -> if (live == null && approval == null) {
+                                thinkingVerb = nextThinkingVerb(thinkingVerb)
+                                working = thinkingLine(thinkingVerb!!)
+                            }
                             is ChatEvent.Reasoned -> if (live == null && approval == null) {
                                 thinkingVerb = nextThinkingVerb(thinkingVerb)
                                 working = thinkingLine(thinkingVerb!!)
@@ -1041,6 +1057,7 @@ fun ChatScreen(
                 val previousDay = shown.getOrNull(i - 1)?.time?.let { localDay(it, zone) }
                 if (day != null && day != previousDay) DaySeparator(dayMarkerLabel(day, today, locale, dayNames))
                 when {
+                    m.interim -> InterimLine(m.text)
                     m.kind == MessageKind.CONVERSATION ->
                         MessageBubble(
                             m.text,
@@ -1101,11 +1118,23 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Something is running (this turn, or one in another window): a small arc that
-                // steps once a second, like Hermes's spinner, in a 16 dp box (one small redraw).
-                val active = (sending && approval == null && working != null && forkStatus == null) ||
-                    (it == remoteStatus && remoteStatus != null && working == null)
-                if (active) ActivityIndicator(Modifier.padding(end = 8.dp))
-                TextMMD(it, modifier = Modifier.weight(1f).padding(vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // steps with each update, like Hermes's spinner, and this turn's elapsed time,
+                // which ticks every 10 seconds (so the panel redraws at most that often).
+                val ownTurn = sending && approval == null && working != null && forkStatus == null
+                val active = ownTurn || (it == remoteStatus && remoteStatus != null && working == null)
+                var elapsed by remember { mutableStateOf(0L) }
+                LaunchedEffect(ownTurn, turnStartedAt) {
+                    elapsed = 0L
+                    while (ownTurn) {
+                        elapsed = System.currentTimeMillis() - turnStartedAt
+                        delay(ELAPSED_TICK_MS - elapsed % ELAPSED_TICK_MS)
+                    }
+                }
+                val suffix = if (ownTurn) elapsedSuffix(elapsed) else ""
+                var step by remember { mutableStateOf(0) }
+                LaunchedEffect(it, suffix) { step++ }
+                if (active) ActivityIndicator(step, Modifier.padding(end = 8.dp))
+                TextMMD(it + suffix, modifier = Modifier.weight(1f).padding(vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (historyFailed && !sending) {
                     BarIcon(Icons.Outlined.Refresh, "Retry") {
                         historyLoaded = false
@@ -1512,6 +1541,19 @@ private fun ToolSummaryLine(text: String) {
         style = MaterialTheme.typography.bodyMedium.scaledForMessages(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * The model's note between steps of a turn ("Let me check the logs first."): italic, beside a
+ * thin bar, a step in from the agent's bubbles, so it reads as working notes, not the answer.
+ */
+@Composable
+private fun InterimLine(text: String) {
+    ReplyQuote(
+        replyExcerpt(text, 240),
+        MaterialTheme.typography.bodyMedium.scaledForMessages(),
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 8.dp),
     )
 }
 

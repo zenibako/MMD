@@ -64,6 +64,8 @@ data class ChatMessage(
     val id: String? = null,
     /** The @handle of [sender], when Hermes stamped one. */
     val senderHandle: String? = null,
+    /** The model's note between steps of a turn (`assistant.commentary`), shown as a quiet line. */
+    val interim: Boolean = false,
 )
 
 /** One event from `POST /api/sessions/{id}/chat/stream`. */
@@ -77,8 +79,14 @@ sealed interface ChatEvent {
     /** The run is waiting for you to allow a tool call. */
     data class Approval(val request: ApprovalRequest) : ChatEvent
 
-    /** The model's own note between steps (`assistant.commentary`), not part of the reply. */
-    data class Commentary(val text: String) : ChatEvent
+    /**
+     * The model's own note between steps (`assistant.commentary`), not part of the reply;
+     * [alreadyStreamed]: its text also came as deltas, so it's in the streamed buffer too.
+     */
+    data class Commentary(val text: String, val alreadyStreamed: Boolean = false) : ChatEvent
+
+    /** The run began (`run.started`), after any wait in the queue. */
+    data object Started : ChatEvent
 
     /** The model finished a round of reasoning (`tool.progress` for `_thinking`). */
     data object Reasoned : ChatEvent

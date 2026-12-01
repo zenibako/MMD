@@ -45,12 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.drawscope.Stroke
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -376,24 +371,17 @@ fun MessageBubble(
 }
 
 /**
- * Activity, drawn for E Ink: a quarter-open ring in a 16 dp box that turns 60° once a second
- * (Hermes's "pulse" spinner, ◜◠◝◞◡◟, at a pace the panel can show cleanly). No tweening, so
- * each step is one small partial refresh.
+ * Activity, drawn for E Ink: a quarter-open ring in a 16 dp box that turns 60° a [step] (Hermes's
+ * "pulse" spinner, ◜◠◝◞◡◟). It moves only when the status line does (a new event, or the
+ * 10-second elapsed tick), so it never refreshes the panel on its own.
  */
 @Composable
-fun ActivityIndicator(modifier: Modifier = Modifier) {
-    var step by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(ACTIVITY_TICK_MS)
-            step = (step + 1) % 6
-        }
-    }
+fun ActivityIndicator(step: Int, modifier: Modifier = Modifier) {
     Canvas(modifier.size(16.dp)) {
         val stroke = 2.dp.toPx()
         drawArc(
             color = Color.Black,
-            startAngle = step * 60f - 90f,
+            startAngle = (step % 6) * 60f - 90f,
             sweepAngle = 270f,
             useCenter = false,
             topLeft = Offset(stroke / 2, stroke / 2),
@@ -402,9 +390,6 @@ fun ActivityIndicator(modifier: Modifier = Modifier) {
         )
     }
 }
-
-/** How often the activity indicator steps. */
-const val ACTIVITY_TICK_MS = 1000L
 
 /** Quoted text: italic, after a 2 dp bar, as a Markdown quote. */
 @Composable

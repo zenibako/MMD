@@ -48,7 +48,37 @@ class ActivityEventsTest {
 
     @Test fun commentaryAndQueueing() {
         assertEquals(listOf(ChatEvent.Commentary("Checking.")), accept("assistant.commentary", """{"text":"Checking."}"""))
+        assertEquals(
+            listOf(ChatEvent.Commentary("Checking.", alreadyStreamed = true)),
+            accept("assistant.commentary", """{"text":"Checking.","already_streamed":true}"""),
+        )
+        assertEquals(listOf(ChatEvent.Started), accept("run.started", """{"runtime":{}}"""))
         assertEquals(emptyList<ChatEvent>(), accept("assistant.commentary", """{"text":" "}"""))
         assertEquals(listOf(ChatEvent.Queued), accept("run.queued", """{"status":"queued"}"""))
+    }
+}
+
+class ElapsedAndInterimTest {
+    @Test fun elapsedTicksInTensOfSeconds() {
+        assertEquals("", elapsedSuffix(9_999))
+        assertEquals(" · 0:10", elapsedSuffix(10_000))
+        assertEquals(" · 0:50", elapsedSuffix(59_000))
+        assertEquals(" · 1:30", elapsedSuffix(95_000))
+        assertEquals(" · 12:00", elapsedSuffix(720_400))
+    }
+
+    @Test fun streamedCommentaryLeavesTheReplyBuffer() {
+        assertEquals("The answer.", withoutCommentary("Let me look. The answer.", "Let me look."))
+        assertEquals("abc", withoutCommentary("abc", "zzz"))
+    }
+
+    @Test fun interimLinesArentTheReply() {
+        val history = listOf(
+            ChatMessage("user", "hi"),
+            ChatMessage("assistant", "Let me look.", interim = true),
+        )
+        assertNull(completedReplyAfter(history, "hi"))
+        assertEquals(false, endsTurn(history.last()))
+        assertEquals("Done.", completedReplyAfter(history + ChatMessage("assistant", "Done."), "hi")?.text)
     }
 }

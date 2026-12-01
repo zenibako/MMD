@@ -33,7 +33,10 @@ class StreamAssembler {
             // The session stream reports a finished round of reasoning as progress of "_thinking".
             "tool.progress" ->
                 if (data.str("tool_name").startsWith("_thinking")) listOf(ChatEvent.Reasoned) else emptyList()
-            "assistant.commentary" -> data.str("text").let { if (it.isBlank()) emptyList() else listOf(ChatEvent.Commentary(it)) }
+            "assistant.commentary" -> data.str("text").let {
+                if (it.isBlank()) emptyList() else listOf(ChatEvent.Commentary(it, data.optBoolean("already_streamed", false)))
+            }
+            "run.started" -> listOf(ChatEvent.Started)
             "run.queued" -> listOf(ChatEvent.Queued)
             // Named progress frames (platforms.api_server.tool_progress_events).
             "hermes.tool.progress" -> listOf(
