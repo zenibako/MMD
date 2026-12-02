@@ -1441,6 +1441,7 @@ fun ChatScreen(
                     if (undoSupported && sessionSource == "api_server") {
                         SheetButton("Edit last turn") {
                             messageSheet = null
+                            commandNote = null
                             if (draft.text.isNotEmpty() || replyTo != null) {
                                 commandNote = "Finish your current draft before editing a turn."
                             } else {
