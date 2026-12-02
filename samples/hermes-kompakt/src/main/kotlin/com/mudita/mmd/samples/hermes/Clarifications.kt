@@ -32,3 +32,19 @@ internal fun parseClarification(data: JSONObject, sessionId: String = data.str("
 
 /** Hermes accepts multiple choices as a JSON array encoded inside the answer string. */
 internal fun selectedAnswer(labels: List<String>): String = JSONArray(labels).toString()
+
+/** A choice longer than this shows in the shortcut bar by its number; the card shows it whole. */
+const val CHOICE_SHORTCUT_CHARS = 18
+
+/**
+ * The shortcut bar's buttons for a waiting question, as label to the choice it answers: a short
+ * choice as itself, a longer one by its number ("2"). Empty for a multi-select question, which
+ * is answered on its card.
+ */
+fun choiceShortcuts(question: Clarification): List<Pair<String, String>> {
+    if (question.multiSelect) return emptyList()
+    return question.choices.mapIndexed { i, c ->
+        val short = c.trim()
+        (if (short.length <= CHOICE_SHORTCUT_CHARS && short != "/" && short != "@") short else "${i + 1}") to c
+    }.distinctBy { it.first }
+}

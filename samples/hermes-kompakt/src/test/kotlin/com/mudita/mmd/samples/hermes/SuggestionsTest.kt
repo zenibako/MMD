@@ -33,3 +33,19 @@ class QuickRepliesTest {
 
     @Test fun theBarKeepsCommandsFirst() = assertEquals(listOf("/", "Yes", "No"), shortcutsFor(false, listOf("Yes", "No")))
 }
+
+class ClarifyShortcutsTest {
+    private fun q(choices: List<String>, multi: Boolean = false) =
+        Clarification(ClarifyTarget("s", "p", 1), "Which?", choices, multi)
+
+    @Test fun shortChoicesShowAsThemselvesLongOnesByNumber() =
+        assertEquals(
+            listOf("Train" to "Train", "2" to "The overnight bus via Albany and Utica"),
+            choiceShortcuts(q(listOf("Train", "The overnight bus via Albany and Utica"))),
+        )
+
+    @Test fun multiSelectIsAnsweredOnItsCard() = assertEquals(emptyList<Pair<String, String>>(), choiceShortcuts(q(listOf("a", "b"), multi = true)))
+
+    @Test fun answersCarryTheGenerationAndTheText() =
+        assertEquals(mapOf("execution_generation" to 1L, "answer" to "Train"), ClarifyTarget("s", "p", 1).answerBody("Train"))
+}

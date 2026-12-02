@@ -835,6 +835,16 @@ fun ChatScreen(
 
     fun send(force: Boolean = false) {
         val text = draft.text.trim()
+        // A clarify question is waiting (its turn is paused on it): what you type answers it.
+        questions.firstOrNull()?.let { asked ->
+            if (text.isNotEmpty() && submittingAnswer == null) {
+                answerQuestion(asked.target, text)
+                draft = TextFieldValue("")
+                SettingsStore.setDraft(context, modelKey, "")
+                keyboard?.hide()
+            }
+            return
+        }
         // A reply may go without text of its own: just the quote, as on the messaging platforms.
         if ((text.isEmpty() && replyTo == null) || !historyLoaded || sending || editLoading) return
         val pending = edit
@@ -1366,7 +1376,14 @@ fun ChatScreen(
                         else -> quickReplies(lastTurn.text)
                     }
                 }
-                ShortcutBar(shortcutsFor(mentionChat, quick)) { shortcut ->
+                // A clarify question waiting on you: its choices instead, and a tap answers it.
+                val asked = questions.firstOrNull()
+                val choices = asked?.let(::choiceShortcuts).orEmpty()
+                ShortcutBar(if (choices.isNotEmpty()) choices.map { it.first } else shortcutsFor(mentionChat, quick)) { shortcut ->
+                    if (asked != null && choices.isNotEmpty()) {
+                        choices.firstOrNull { it.first == shortcut }?.let { answerQuestion(asked.target, it.second) }
+                        return@ShortcutBar
+                    }
                     // Retry retries the failed turn, like the failure line's button.
                     if (shortcut == RETRY_SHORTCUT && failure != null) {
                         retry()
@@ -1393,7 +1410,7 @@ fun ChatScreen(
                         draft = it
                         SettingsStore.setDraft(context, modelKey, it.text)
                     },
-                    placeholder = "Message",
+                    placeholder = if (questions.isNotEmpty()) "Your answer" else "Message",
                     onSend = { send() },
                     modifier = Modifier.weight(1f),
                     bold = { text ->
@@ -1404,7 +1421,12 @@ fun ChatScreen(
                         }
                     },
                 )
-                SendButton(onClick = { send() }, enabled = historyLoaded && !sending && !editLoading && (edit == null || (undoSupported && edit?.canSubmit == true)))
+                SendButton(
+                    onClick = { send() },
+                    // While a question waits, Send answers it (the turn itself is paused).
+                    enabled = (questions.isNotEmpty() && submittingAnswer == null) ||
+                        (historyLoaded && !sending && !editLoading && (edit == null || (undoSupported && edit?.canSubmit == true))),
+                )
             }
         }
     }
