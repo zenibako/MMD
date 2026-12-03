@@ -167,12 +167,23 @@ fun MessagesTopBar(
  * corners and a white line "+", in a 48 dp tall target.
  */
 @Composable
-fun PrimaryBarIcon(description: String, onClick: () -> Unit) {
+fun PrimaryBarIcon(
+    description: String,
+    // Set: a long press does this too (e.g. choose a profile), announced as [longClickLabel].
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
             .padding(start = 4.dp, end = 4.dp)
             .size(width = 42.dp, height = 48.dp)
-            .clickable(onClickLabel = description, onClick = onClick),
+            .combinedClickable(
+                onClickLabel = description,
+                onLongClickLabel = longClickLabel,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(42.dp, 36.dp).background(Color.Black, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {

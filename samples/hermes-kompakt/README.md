@@ -95,6 +95,13 @@ own sessions, memory and `API_SERVER_KEY`. The app talks to one gateway URL:
   key. Requests go to `/p/<profile>/api/...`, which needs the gateway to serve profiles from
   one listener (`gateway.multiplex_profiles`). A named prefix rejects the default key with
   `401`. `/health` always stays at the root.
+* API keys are stored encrypted (AES-GCM) with a key held in the Android Keystore; the other
+  settings stay in plain SharedPreferences. Keys saved by older builds, including the single
+  key of the first builds, are encrypted on the first start after updating; the plaintext is
+  removed only once the encrypted copy has been written and read back, so an interrupted
+  start simply finishes the move next time.
+* The **+** on the session list makes a chat in the profile it names ("New chat in Test").
+  With more than one profile, long-press it to pick another; dismissing the menu makes none.
 * To skip typing long keys on the phone, run `tools/import-profiles.py` on a computer that can
   SSH to the Hermes host and reach the phone over adb. It reads each
   `HERMES_<NAME>_GATEWAY_API_KEY` from the server's `.env`, checks which slug answers, and
@@ -125,4 +132,3 @@ questions from its prompt list. An answer goes back to the waiting turn.
 
 * "Stop" for a running turn (`POST /v1/runs/{id}/stop`).
 * Hide system-injected prompts (cron skill instructions) in read-only histories.
-* Move secrets to the Android Keystore.

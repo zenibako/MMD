@@ -143,17 +143,29 @@ fun SessionsScreen(
         settings = settings.copy(activeProfile = to.slug)
     }
 
-    fun newSession() {
-        val c = client
+    val newChat = remember { NewChatChooser() }
+
+    // Creates one chat in [profile] (the active one for a tap on "+", or the one picked from
+    // the long-press chooser) and opens it; a second request while one runs is ignored.
+    fun newSession(profile: HermesProfile = settings.active) {
+        if (!newChat.beginCreate()) return
+        val active = profile.slug == client.profile.slug
+        val c = if (active) client else HermesClient(settings, profile)
         scope.launch {
-            // No title: Hermes names the session from its first message (auto-titling).
-            runCatching { c.createSession() }
-                .onSuccess { if (c === currentClient) onOpen(it, "", c.profile.slug, "api_server") }
-                // An error from a profile we've since left belongs to that profile, not this list.
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    if (c === currentClient) status = connectionError("Couldn't start a session", it)
-                }
+            try {
+                // No title: Hermes names the session from its first message (auto-titling).
+                runCatching { c.createSession() }
+                    // A tap's chat belongs to the profile it was made in; if you've switched
+                    // profiles meanwhile, it isn't opened under the new one.
+                    .onSuccess { if (!active || c === currentClient) onOpen(it, "", profile.slug, "api_server") }
+                    // An error from a profile we've since left belongs to that profile, not this list.
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        if (!active || c === currentClient) status = connectionError("Couldn't start a session", it)
+                    }
+            } finally {
+                newChat.endCreate()
+            }
         }
     }
 
@@ -213,7 +225,21 @@ fun SessionsScreen(
             ) {
                 // Refresh and Settings live in the ⋮ sheet, leaving the width to the name.
                 BarIcon(Icons.Filled.MoreVert, "More") { moreSheet = true }
-                PrimaryBarIcon("New session") { newSession() }
+                // "+" makes a chat in the active profile and says which; with several profiles,
+                // a long press picks another from the same menu as the title's.
+                Box {
+                    PrimaryBarIcon(
+                        newChatLabel(profileName),
+                        onLongClick = if (settings.profiles.size > 1) ({ newChat.show(settings.profiles.size) }) else null,
+                        longClickLabel = "Choose a profile for the new chat",
+                    ) { newSession() }
+                    ProfileDropdown(
+                        settings,
+                        expanded = newChat.open,
+                        onSelect = { picked -> newChat.choose(picked)?.let { newSession(it) } },
+                        onDismiss = { newChat.dismiss() },
+                    )
+                }
             }
             if (status.isNotBlank()) TextMMD(status, modifier = Modifier.padding(16.dp))
             val sessionsState = rememberLazyListState()

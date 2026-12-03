@@ -3,7 +3,6 @@ package com.mudita.mmd.samples.hermes
 import android.content.Context
 import android.util.Log
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 
 /**
@@ -21,10 +20,8 @@ data class HermesProfile(
 }
 
 /**
- * Connection settings, kept in plain SharedPreferences for the prototype.
- *
- * TODO: move the API keys to EncryptedSharedPreferences / Android Keystore
- * before using this outside a private tailnet.
+ * Connection settings, in SharedPreferences. The profiles' API keys are stored encrypted with
+ * an Android Keystore key (see KeyVault.kt); everything else is plain.
  */
 data class HermesSettings(
     /** Hermes API server base URL, e.g. `https://hermes.my-tailnet.ts.net` (no trailing slash). */
@@ -44,23 +41,69 @@ data class HermesSettings(
 object SettingsStore {
     const val PREFS = "hermes_settings"
 
+    /** The cipher for profile keys; tests never reach this (they use KeyVault's functions). */
+    private val cipher: KeyCipher by lazy { AesGcmCipher(AndroidKeystoreKey::get) }
+
+    private fun io(context: Context): SettingsIO {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return object : SettingsIO {
+            override fun getString(key: String): String? = p.getString(key, null)
+
+            override fun commit(puts: Map<String, String>, removes: Set<String>): Boolean {
+                val edit = p.edit()
+                puts.forEach { (k, v) -> edit.putString(k, v) }
+                removes.forEach { edit.remove(it) }
+                return edit.commit()
+            }
+        }
+    }
+
+    /** Whether this process has finished moving plaintext keys to encrypted ones. */
+    @Volatile private var migrated = false
+
+    /**
+     * Encrypts any plaintext API keys left by older builds (safe to repeat; see
+     * [migratePlaintextKeys]). Runs once per process, and again on later loads until it's done.
+     */
+    @Synchronized
+    fun migrateKeys(context: Context) {
+        if (migrated) return
+        val result = runCatching { migratePlaintextKeys(io(context), cipher) }.getOrElse {
+            Log.w("Hermes", "Key migration failed: ${it.javaClass.simpleName}")
+            KeyMigration.INCOMPLETE
+        }
+        if (result == KeyMigration.DONE) Log.i("Hermes", "API keys moved to encrypted storage")
+        migrated = result != KeyMigration.INCOMPLETE
+    }
+
     fun load(context: Context): HermesSettings {
+        migrateKeys(context)
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val defaults = HermesSettings()
         return HermesSettings(
             baseUrl = p.getString("baseUrl", defaults.baseUrl).orEmpty(),
-            profiles = readProfiles(p.getString("profiles", null), legacyKey = p.getString("apiKey", "").orEmpty()),
+            profiles = openProfiles(io(context), cipher) { slug ->
+                Log.w("Hermes", "Saved key for profile '${slug.ifEmpty { "default" }}' can't be opened; enter it again")
+            },
             activeProfile = p.getString("activeProfile", "").orEmpty(),
         )
     }
 
-    /** Saves [s]; with [sync] the write is committed to disk and its success returned. */
+    /**
+     * Saves [s] with every API key encrypted; with [sync] the write is committed to disk and its
+     * success returned. Nothing is written if the Keystore can't encrypt (false).
+     */
     fun save(context: Context, s: HermesSettings, sync: Boolean = false): Boolean {
+        val profiles = try {
+            sealProfiles(s.profiles, cipher)
+        } catch (e: Exception) {
+            Log.w("Hermes", "Settings not saved: key encryption failed (${e.javaClass.simpleName})")
+            return false
+        }
         val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("baseUrl", normalizeUrl(s.baseUrl))
-            .putString("profiles", writeProfiles(s.profiles))
+            .putString(PROFILES_PREF, profiles)
             .putString("activeProfile", s.profile(s.activeProfile).slug)
-            .remove("apiKey")
             // Notifications moved to the ntfy Kompakt app; drop this app's old ntfy settings.
             .remove("ntfyServer")
             .remove("ntfyTopic")
@@ -176,26 +219,6 @@ object SettingsStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("activeProfile", slug).apply()
     }
 
-    // Older builds stored a single key; it becomes the default profile's key.
-    private fun readProfiles(json: String?, legacyKey: String): List<HermesProfile> {
-        val stored = json?.let { raw ->
-            runCatching {
-                JSONArray(raw).objects().map {
-                    HermesProfile(it.optString("slug"), it.optString("apiKey"), it.optString("displayName"))
-                }
-            }.getOrNull()
-        }.orEmpty()
-        val default = stored.firstOrNull { it.isDefault } ?: HermesProfile("", legacyKey)
-        return listOf(default) + stored.filterNot { it.isDefault }.distinctBy { it.slug }
-    }
-
-    private fun writeProfiles(profiles: List<HermesProfile>): String = JSONArray().apply {
-        profiles.forEach {
-            val o = JSONObject().put("slug", it.slug.trim()).put("apiKey", it.apiKey.trim())
-            if (it.displayName.isNotBlank()) o.put("displayName", it.displayName.trim())
-            put(o)
-        }
-    }.toString()
 }
 
 /** Profile slugs as Hermes names them: lowercase letters, digits, `-` and `_`. */
