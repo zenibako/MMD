@@ -43,13 +43,15 @@ fun RequestsScreen(onOpenChat: (WaitingRequest) -> Unit, onBack: () -> Unit) {
     var answering by remember { mutableStateOf<String?>(null) }
     // The line under a request once answered, by prompt id.
     val notes = remember { mutableStateMapOf<String, String>() }
+    // Answered here: kept off the list even if the server still lists it for a moment.
+    val answered = remember { mutableStateMapOf<String, Boolean>() }
     var approveSheet by remember { mutableStateOf<WaitingRequest?>(null) }
     var writing by remember { mutableStateOf<WaitingRequest?>(null) }
 
     suspend fun refresh() {
         val found = runCatching { scanRequests(SettingsStore.load(context)) }.getOrNull() ?: return
-        requests = found
-        RequestNotifications.sync(context, found)
+        requests = found.filterNot { answered[it.promptId] == true }
+        RequestNotifications.sync(context, requests.orEmpty())
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -65,6 +67,7 @@ fun RequestsScreen(onOpenChat: (WaitingRequest) -> Unit, onBack: () -> Unit) {
             val outcome = runCatching { answerRequest(context, r, choice) }.getOrElse { ApprovalOutcome.Failed(connectionError("no answer", it)) }
             notes[r.promptId] = answeredLine(r, outcome)
             if (outcome !is ApprovalOutcome.Failed) {
+                answered[r.promptId] = true
                 RequestNotifications.settle(context, r.promptId, answeredLine(r, outcome))
                 requests = requests?.filterNot { it.promptId == r.promptId }
             }
