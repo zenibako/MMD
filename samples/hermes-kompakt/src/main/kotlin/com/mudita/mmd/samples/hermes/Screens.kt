@@ -1785,32 +1785,6 @@ internal fun ClarificationCard(
     }
 }
 
-/**
- * The exact command an approval would run, in a smaller monospace face inside a 1 dp outline.
- * Long commands wrap, and the box scrolls once past about eight lines (drag inside it),
- * so the Deny / Approve buttons stay on screen.
- */
-@Composable
-internal fun CommandBox(command: String) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = COMMAND_BOX_MAX_HEIGHT)
-            .border(1.dp, Color.Black, RoundedCornerShape(4.dp))
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .semantics { contentDescription = "Command: $command" },
-    ) {
-        TextMMD(
-            command,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, lineHeight = 17.sp),
-        )
-    }
-}
-
-/** How tall the command box grows before it scrolls. */
-private val COMMAND_BOX_MAX_HEIGHT = 140.dp
-
 /** A small (36 dp) outlined button with 8 dp corners and a 21 sp Black label, as in the stock apps. */
 @Composable
 private fun SmallOutlinedButton(label: String, onClick: () -> Unit) {

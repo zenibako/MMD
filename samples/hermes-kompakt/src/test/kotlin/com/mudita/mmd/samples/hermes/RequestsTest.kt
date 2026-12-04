@@ -88,3 +88,11 @@ class ApprovalCommandTest {
         assertEquals("ls -la", approvalDescription(a.copy(command = "")))
     }
 }
+
+class CommandLinesTest {
+    @Test fun realLineBreaksAreTheLines() {
+        assertEquals(listOf("mkdir -p /tmp/x &&", "rm -r /tmp/x"), commandLines("mkdir -p /tmp/x &&\nrm -r /tmp/x"))
+        assertEquals(listOf("a", "", "b"), commandLines("a\r\n\r\nb\n"))
+        assertEquals(listOf("one long line that the box will wrap"), commandLines("one long line that the box will wrap"))
+    }
+}
