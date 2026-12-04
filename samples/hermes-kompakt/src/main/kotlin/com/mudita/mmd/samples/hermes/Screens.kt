@@ -1740,9 +1740,10 @@ internal fun ApprovalCard(request: ApprovalRequest, enabled: Boolean, onDeny: ()
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TextMMD("Allow ${request.tool}?", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (request.summary.isNotBlank()) {
-            TextMMD(request.summary, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        approvalDescription(request)?.let {
+            TextMMD(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
+        if (request.command.isNotBlank()) CommandBox(request.command)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.weight(1f)) { SheetButton("Deny") { if (enabled) onDeny() } }
             Box(Modifier.weight(1f)) { SheetButton("Approve", filled = true) { if (enabled) onApprove() } }
@@ -1783,6 +1784,32 @@ internal fun ClarificationCard(
         SheetButton("Write an answer", enabled = enabled, onClick = onWrite)
     }
 }
+
+/**
+ * The exact command an approval would run, in a smaller monospace face inside a 1 dp outline.
+ * Long commands wrap, and the box scrolls once past about eight lines (drag inside it),
+ * so the Deny / Approve buttons stay on screen.
+ */
+@Composable
+internal fun CommandBox(command: String) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = COMMAND_BOX_MAX_HEIGHT)
+            .border(1.dp, Color.Black, RoundedCornerShape(4.dp))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .semantics { contentDescription = "Command: $command" },
+    ) {
+        TextMMD(
+            command,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, lineHeight = 17.sp),
+        )
+    }
+}
+
+/** How tall the command box grows before it scrolls. */
+private val COMMAND_BOX_MAX_HEIGHT = 140.dp
 
 /** A small (36 dp) outlined button with 8 dp corners and a 21 sp Black label, as in the stock apps. */
 @Composable

@@ -63,3 +63,28 @@ class RequestsTest {
 
     @Test fun theRequestsScreenSurvivesRecreation() = assertEquals(Screen.Requests, restoreScreen(listOf("requests")))
 }
+
+class ApprovalCommandTest {
+    private val prompt = org.json.JSONObject(
+        """{"prompts":[{"kind":"approval","prompt_id":"p","execution_generation":3,"description":"delete in root path",
+           "command":"mkdir -p /tmp/x &&\nrm -r /tmp/x","choices":["once","deny"]}]}""",
+    )
+
+    @Test fun theFullCommandIsKeptBesideTheDescription() {
+        val a = parseSessionPrompts(prompt, "s").prompts.single()
+        assertEquals("delete in root path", a.summary)
+        assertEquals("mkdir -p /tmp/x &&\nrm -r /tmp/x", a.command)
+        assertEquals("delete in root path", approvalDescription(a))
+    }
+
+    @Test fun notificationsShowTheCommandsFirstLine() {
+        val a = parseSessionPrompts(prompt, "s").prompts.single()
+        assertEquals("Command: mkdir -p /tmp/x &&", requestText(WaitingRequest("r", "s", "Chat", approval = a)))
+    }
+
+    @Test fun aDescriptionThatOnlyRepeatsTheCommandIsntShownTwice() {
+        val a = ApprovalRequest("", "p", 1, "terminal", "ls -la", listOf("once", "deny"), command = "ls -la /tmp")
+        assertNull(approvalDescription(a))
+        assertEquals("ls -la", approvalDescription(a.copy(command = "")))
+    }
+}

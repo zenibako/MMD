@@ -74,8 +74,14 @@ fun requestTitle(r: WaitingRequest, profileName: String): String =
     if (r.approval != null) "$profileName needs approval" else "$profileName asks"
 
 fun requestText(r: WaitingRequest): String = r.approval?.let { a ->
-    listOf(a.tool, a.summary).filter { it.isNotBlank() }.joinToString(": ")
+    // The command itself when Hermes sent it (what you'd approve), else its description.
+    listOf(a.tool, a.command.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: a.summary)
+        .filter { it.isNotBlank() }.joinToString(": ")
 } ?: r.question?.question.orEmpty()
+
+/** The description to show above the command, or null when it only repeats the command. */
+fun approvalDescription(a: ApprovalRequest): String? =
+    a.summary.trim().takeIf { it.isNotEmpty() && (a.command.isEmpty() || !a.command.trim().startsWith(it)) }
 
 /**
  * Every waiting request across the profiles that have a key, newest chats first. One profile or

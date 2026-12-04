@@ -24,6 +24,8 @@ data class ApprovalRequest(
      * this app's own run stream.
      */
     val sessionId: String? = null,
+    /** The exact command the tool wants to run, in full (may span lines); "" when Hermes didn't send it. */
+    val command: String = "",
 ) {
     /** The ways to approve, in Hermes's order; more than one means "Approve" asks which. */
     val approveChoices: List<String> get() = choices.filter { it != "deny" }.ifEmpty { listOf("once") }
@@ -50,6 +52,7 @@ fun parseApproval(data: JSONObject): ApprovalRequest? {
         tool = data.str("tool_name", "tool", "name").ifEmpty { "Command" },
         summary = summary.ifEmpty { data.str("command") },
         choices = choices,
+        command = data.str("command").trim(),
     )
 }
 
@@ -158,6 +161,7 @@ fun parseSessionPrompts(body: JSONObject, sessionId: String): PromptsResult.Pend
             summary = summary.ifEmpty { p.str("command") },
             choices = choices,
             sessionId = sessionId,
+            command = p.str("command").trim(),
         )
     }
     return PromptsResult.Pending(approvals, questions)
