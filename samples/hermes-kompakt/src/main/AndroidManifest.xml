@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Chat only. Notifications, including full-screen urgent alerts, come from the
-         ntfy Kompakt app (https://github.com/zenibako/ntfy-android). -->
+    <!-- Urgent alerts come from the ntfy Kompakt app (https://github.com/zenibako/ntfy-android);
+         this app posts its own notifications only for requests waiting on you. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -35,5 +35,9 @@
                 <data android:scheme="hermes-kompakt" android:host="chat" />
             </intent-filter>
         </activity>
+        <!-- A request notification's Deny / Approve / choice buttons. -->
+        <receiver android:name=".RequestActionReceiver" android:exported="false" />
+        <!-- The minute-by-minute request check after you send from the phone. -->
+        <receiver android:name=".RequestWatchReceiver" android:exported="false" />
     </application>
 </manifest>

@@ -4,6 +4,8 @@ package com.mudita.mmd.samples.hermes
 
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.height
 import com.mudita.mmd.components.switcher.SwitchMMD
@@ -101,6 +103,7 @@ import java.util.Date
 fun SessionsScreen(
     onOpen: (sessionId: String, title: String, profileSlug: String, source: String) -> Unit,
     onSettings: () -> Unit,
+    onRequests: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -110,6 +113,14 @@ fun SessionsScreen(
     val profileName = client.profileLabel()
     LaunchedEffect(client) { client.profileName() }
     var sessions by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
+    // Requests waiting on you in any profile's recent chats, checked while the list is open.
+    var waiting by remember { mutableStateOf<List<WaitingRequest>>(emptyList()) }
+    LaunchedEffect(settings) {
+        while (true) {
+            runCatching { scanRequests(settings) }.getOrNull()?.let { waiting = it }
+            delay(30_000)
+        }
+    }
     var hiddenGroups by remember { mutableStateOf(SettingsStore.hiddenSessionGroups(context)) }
     var status by remember { mutableStateOf("Loading…") }
     val today = rememberToday()
@@ -242,6 +253,17 @@ fun SessionsScreen(
                 }
             }
             if (status.isNotBlank()) TextMMD(status, modifier = Modifier.padding(16.dp))
+            // Requests waiting on you anywhere: one line that opens the Requests screen.
+            waitingLine(waiting.size)?.let { line ->
+                Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Answer requests", onClick = onRequests)) {
+                    TextMMD(
+                        line,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    DashedRowDivider()
+                }
+            }
             val sessionsState = rememberLazyListState()
             VolumeKeysPage(sessionsState)
             LazyColumnMMD(Modifier.fillMaxSize(), state = sessionsState) {
@@ -263,7 +285,16 @@ fun SessionsScreen(
                             .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
+                        val waits = waiting.firstOrNull { it.profileSlug == client.profile.slug && it.sessionId == s.id }
+                        val isNew = remember(s.updated) { isNewSince(s.updated, SettingsStore.lastOpened(context, client.profile.slug, s.id)) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Changed since you last had it open: a black dot before the title.
+                            if (isNew) {
+                                Box(
+                                    Modifier.padding(end = 8.dp).size(10.dp).background(Color.Black, androidx.compose.foundation.shape.CircleShape)
+                                        .semantics { contentDescription = "New" },
+                                )
+                            }
                             if (s.pinned) {
                                 Icon(PinOutline, contentDescription = "Pinned", tint = Color.Black, modifier = Modifier.padding(end = 6.dp).size(20.dp))
                             }
@@ -283,6 +314,8 @@ fun SessionsScreen(
                         val preview = s.preview.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: s.source
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (s.isReadOnly) ReadOnlyIcons(s.source, 18.dp)
+                            // Waiting on you: the label in bold before the preview.
+                            waits?.let { TextMMD(it.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
                             TextMMD(
                                 preview,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -380,6 +413,17 @@ fun ChatScreen(
     // pinned vs inherited itself. Keyed per server, profile and session: the draft and the
     // reading position.
     val modelKey = remember { sessionModelKey(SettingsStore.load(context).baseUrl, profileSlug, sessionId) }
+    // While this chat is open its requests show inline, so they get no notification; leaving it
+    // marks it read for the list's "new" dot.
+    DisposableEffect(profileSlug, sessionId) {
+        val here = profileSlug to sessionId
+        RequestNotifications.openChat = here
+        SettingsStore.setLastOpened(context, profileSlug, sessionId)
+        onDispose {
+            if (RequestNotifications.openChat == here) RequestNotifications.openChat = null
+            SettingsStore.setLastOpened(context, profileSlug, sessionId)
+        }
+    }
     var selection by remember { mutableStateOf<ModelSelection?>(null) }
     // How this gateway clears a pin (from /v1/capabilities); null: it can't.
     var clearEndpoint by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -617,6 +661,8 @@ fun ChatScreen(
 
     // Runs one turn for [text], already shown as your message.
     fun runTurn(text: String, replacement: SessionEdit? = null) {
+        // Watch for approvals and questions for a while, in case you leave the app meanwhile.
+        RequestWatch.start(context)
         failure = null
         live = null
         approval = null
@@ -1684,7 +1730,7 @@ private fun FailureLine(line: String, retryEnabled: Boolean, showRetry: Boolean 
  * what wants to run and one line about it, then an outlined Deny and the one black Approve.
  */
 @Composable
-private fun ApprovalCard(request: ApprovalRequest, enabled: Boolean, onDeny: () -> Unit, onApprove: () -> Unit) {
+internal fun ApprovalCard(request: ApprovalRequest, enabled: Boolean, onDeny: () -> Unit, onApprove: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -1705,7 +1751,7 @@ private fun ApprovalCard(request: ApprovalRequest, enabled: Boolean, onDeny: () 
 }
 
 @Composable
-private fun ClarificationCard(
+internal fun ClarificationCard(
     question: Clarification,
     enabled: Boolean,
     onAnswer: (String) -> Unit,

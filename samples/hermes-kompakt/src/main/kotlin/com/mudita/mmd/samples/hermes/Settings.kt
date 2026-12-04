@@ -196,6 +196,14 @@ object SettingsStore {
         check(editor.commit()) { "Couldn't save the edited draft." }
     }
 
+    /** When you last had a chat open (epoch ms), for the list's "new" mark; null if never. */
+    fun lastOpened(context: Context, profileSlug: String, sessionId: String): Long? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("opened|$profileSlug|$sessionId", 0L).takeIf { it > 0 }
+
+    fun setLastOpened(context: Context, profileSlug: String, sessionId: String, at: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("opened|$profileSlug|$sessionId", at).apply()
+    }
+
     /** Where you were reading in a chat, or null for the newest message. */
     fun readingPosition(context: Context, key: String): ReadingPosition? =
         ReadingPosition.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("position|$key", null))

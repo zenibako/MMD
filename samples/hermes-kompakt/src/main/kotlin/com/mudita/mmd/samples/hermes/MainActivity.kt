@@ -33,6 +33,9 @@ sealed interface Screen {
         val anchorMessageId: String? = null,
     ) : Screen
     data object Settings : Screen
+
+    /** Everything waiting on you across chats (from a notification, or the chat list). */
+    data object Requests : Screen
 }
 
 /** Keeps the current screen across activity recreation (rotation, process death). */
@@ -41,6 +44,7 @@ val ScreenSaver: Saver<Screen, List<String>> = Saver(
         when (s) {
             Screen.Sessions -> listOf("sessions")
             Screen.Settings -> listOf("settings")
+            Screen.Requests -> listOf("requests")
             is Screen.Chat -> listOf("chat", s.sessionId, s.title, s.profileSlug, s.source, s.anchorMessageId.orEmpty())
         }
     },
@@ -50,6 +54,7 @@ val ScreenSaver: Saver<Screen, List<String>> = Saver(
 /** The screen [saved] by [ScreenSaver]; anything unreadable is the session list. */
 fun restoreScreen(saved: List<String>): Screen = when (saved.firstOrNull()) {
     "settings" -> Screen.Settings
+    "requests" -> Screen.Requests
     "chat" -> if (saved.size >= 6) {
         Screen.Chat(saved[1], saved[2], saved[3], saved[4], saved[5].ifEmpty { null })
     } else {
@@ -64,6 +69,17 @@ data class PendingLink(val link: ChatLink, val token: Long = System.nanoTime())
 class MainActivity : ComponentActivity() {
     // A chat link to open (hermes://chat/<profile>/<session>[#<message>]), e.g. from an ntfy alert.
     private var link by mutableStateOf<PendingLink?>(null)
+
+    // Set when a request notification is tapped: open the Requests screen (a fresh token each time).
+    private var openRequests by mutableStateOf<Long?>(null)
+
+    private fun readIntent(intent: Intent?) {
+        if (intent?.action == RequestNotifications.ACTION_OPEN_REQUESTS) {
+            openRequests = System.nanoTime()
+        } else {
+            link = intent?.dataString?.let(::parseChatLink)?.let(::PendingLink)
+        }
+    }
 
     // A hardware key while no text field has focus starts a message in the open chat.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -97,12 +113,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        link = intent.dataString?.let(::parseChatLink)?.let(::PendingLink)
+        readIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) link = intent?.dataString?.let(::parseChatLink)?.let(::PendingLink)
+        if (savedInstanceState == null) readIntent(intent)
+        RequestNotifications.ensureChannel(this)
         // Pick up profiles pushed by tools/import-profiles.py before reading the settings.
         SettingsStore.importPendingProfiles(this)
         MessageTextSize.load(this)
@@ -113,7 +130,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ThemeMMD(typography = KompaktTypography) {
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-                    App(start, link) { link = null }
+                    App(start, link, openRequests, onRequestsOpened = { openRequests = null }) { link = null }
                 }
             }
         }
@@ -121,7 +138,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(start: Screen, link: PendingLink?, onLinkHandled: () -> Unit) {
+private fun App(start: Screen, link: PendingLink?, openRequests: Long?, onRequestsOpened: () -> Unit, onLinkHandled: () -> Unit) {
     val context = LocalContext.current
     var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(start) }
     // Open a linked chat, but only on a profile this phone has a key for.
@@ -135,11 +152,18 @@ private fun App(start: Screen, link: PendingLink?, onLinkHandled: () -> Unit) {
         }
         onLinkHandled()
     }
+    LaunchedEffect(openRequests) {
+        if (openRequests != null) {
+            if (SettingsStore.load(context).isHermesConfigured) screen = Screen.Requests
+            onRequestsOpened()
+        }
+    }
     BackHandler(enabled = screen != Screen.Sessions) { screen = Screen.Sessions }
     when (val s = screen) {
         Screen.Sessions -> SessionsScreen(
             onOpen = { id, title, profile, source -> screen = Screen.Chat(id, title, profile, source) },
             onSettings = { screen = Screen.Settings },
+            onRequests = { screen = Screen.Requests },
         )
         // Keyed by session, so a fork opened from a chat starts with fresh state.
         is Screen.Chat -> key(s.profileSlug, s.sessionId) {
@@ -154,5 +178,9 @@ private fun App(start: Screen, link: PendingLink?, onLinkHandled: () -> Unit) {
             )
         }
         Screen.Settings -> SettingsScreen(onDone = { screen = Screen.Sessions })
+        Screen.Requests -> RequestsScreen(
+            onOpenChat = { r -> screen = Screen.Chat(r.sessionId, r.sessionTitle, r.profileSlug) },
+            onBack = { screen = Screen.Sessions },
+        )
     }
 }
