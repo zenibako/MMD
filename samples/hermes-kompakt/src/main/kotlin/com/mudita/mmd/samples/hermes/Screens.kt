@@ -737,7 +737,7 @@ fun ChatScreen(
                                 if (e.connectionLost) {
                                     reconcileAfterDrop(text, runFailureLine(e.reason))
                                 } else {
-                                    failure = text to runFailureLine(e.reason)
+                                    failure = text to (commandRefusalLine(text, e.reason) ?: runFailureLine(e.reason))
                                 }
                             }
                         }
@@ -750,7 +750,7 @@ fun ChatScreen(
                     // answering) is a failure line with Retry like any other. A dropped
                     // connection may have left a finished reply behind: check first.
                     if (it is HermesApiException || it is ProfileUnknownException) {
-                        failure = text to sendFailureLine(it)
+                        failure = text to (commandRefusalLine(text, it.message.orEmpty()) ?: sendFailureLine(it))
                     } else {
                         reconcileAfterDrop(text, sendFailureLine(it))
                     }
@@ -770,6 +770,7 @@ fun ChatScreen(
     // @mentions route only in bot rooms and Bot Chat. Known handles: the phone's profiles and
     // agents that wrote into this chat; a bot room also takes @all and @everyone.
     val mentionChat = mentionsRoute(sessionSource, shownTitle.ifBlank { title }, sessionId)
+    val botChat = isBotChat(sessionSource, shownTitle.ifBlank { title }, sessionId)
     val mentionCandidates = remember(mentionChat, messages.size) {
         if (!mentionChat) {
             emptyList()
@@ -808,6 +809,8 @@ fun ChatScreen(
 
     // A send held back because a mention names nobody here; Send anyway goes ahead.
     var mentionWarning by remember { mutableStateOf<String?>(null) }
+    // The warning for a Hermes slash command the app can't run (see unknownSlashCommand).
+    var commandWarning by remember { mutableStateOf<String?>(null) }
 
     // Runs a typed slash command with the app's own API calls (Hermes's API doesn't run them).
     fun runSlash(input: SlashInput) {
@@ -911,6 +914,14 @@ fun ChatScreen(
             SettingsStore.setDraft(context, modelKey, "")
             runSlash(input)
             return
+        }
+        // One of Hermes's own slash commands (e.g. /reload-mcp): its API doesn't run them, and a
+        // Bot Chat refuses them outright. Warn first; elsewhere it can still go as text.
+        unknownSlashCommand(text)?.let { command ->
+            if (!force || botChat) {
+                commandWarning = slashCommandNotice(command, botChat)
+                return
+            }
         }
         if (mentionChat && !force) {
             val issues = unknownMentions(text, knownHandles)
@@ -1277,8 +1288,9 @@ fun ChatScreen(
                     onWrite = { writingAnswer = question.target })
             }
             questionNote?.let { note -> item(key = "questionNote") { ToolSummaryLine(note) } }
-            failure?.let { (_, line) ->
-                item(key = "failure") { FailureLine(line, retryEnabled = !sending) { retry() } }
+            failure?.let { (sent, line) ->
+                // A slash command a Bot Chat refused fails the same way every time: no Retry.
+                item(key = "failure") { FailureLine(line, retryEnabled = !sending, showRetry = retryableFailure(sent, botChat)) { retry() } }
             }
         }
         latestButtonLabel(atBottom = followBottom || !listState.canScrollForward, unseenBelow = unseenBelow)?.let { label ->
@@ -1370,6 +1382,18 @@ fun ChatScreen(
             mentionWarning?.let { warning ->
                 MentionWarningLine(warning, onSendAnyway = { send(force = true) }, onEdit = { mentionWarning = null })
             }
+            commandWarning?.let { warning ->
+                // In a Bot Chat the command can't be sent at all, so only Edit.
+                MentionWarningLine(
+                    warning,
+                    sendLabel = if (botChat) null else "Send as text",
+                    onSendAnyway = {
+                        commandWarning = null
+                        send(force = true)
+                    },
+                    onEdit = { commandWarning = null },
+                )
+            }
             edit?.let { pending ->
                 val status = when {
                     sending -> "Sending edited turn…"
@@ -1397,7 +1421,7 @@ fun ChatScreen(
                 val quick = remember(lastTurn, failure, sending) {
                     when {
                         sending -> DEFAULT_SHORTCUTS
-                        failure != null -> quickReplies(null, failed = true)
+                        failure != null -> if (retryableFailure(failure!!.first, botChat)) quickReplies(null, failed = true) else DEFAULT_SHORTCUTS
                         lastTurn == null || lastTurn.role == "user" -> DEFAULT_SHORTCUTS
                         else -> quickReplies(lastTurn.text)
                     }
@@ -1432,7 +1456,10 @@ fun ChatScreen(
                     focusRequester = messageFocus,
                     onFocusChange = { messageFocused = it },
                     onValueChange = {
-                        if (it.text != draft.text) mentionWarning = null
+                        if (it.text != draft.text) {
+                            mentionWarning = null
+                            commandWarning = null
+                        }
                         draft = it
                         SettingsStore.setDraft(context, modelKey, it.text)
                     },
@@ -1634,7 +1661,7 @@ fun ChatScreen(
  * the same message again. Aligned with your messages, at the right.
  */
 @Composable
-private fun FailureLine(line: String, retryEnabled: Boolean, onRetry: () -> Unit) {
+private fun FailureLine(line: String, retryEnabled: Boolean, showRetry: Boolean = true, onRetry: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1648,7 +1675,7 @@ private fun FailureLine(line: String, retryEnabled: Boolean, onRetry: () -> Unit
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
-        OutlinedSquareButton(Icons.Outlined.Refresh, "Retry", enabled = retryEnabled, onClick = onRetry)
+        if (showRetry) OutlinedSquareButton(Icons.Outlined.Refresh, "Retry", enabled = retryEnabled, onClick = onRetry)
     }
 }
 
@@ -1787,7 +1814,7 @@ private fun ReplyingLine(text: String, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun MentionWarningLine(text: String, onSendAnyway: () -> Unit, onEdit: () -> Unit) {
+private fun MentionWarningLine(text: String, sendLabel: String? = "Send anyway", onSendAnyway: () -> Unit, onEdit: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1795,7 +1822,7 @@ private fun MentionWarningLine(text: String, onSendAnyway: () -> Unit, onEdit: (
         TextMMD(text, style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.weight(1f)) { SheetButton("Edit") { onEdit() } }
-            Box(Modifier.weight(1f)) { SheetButton("Send anyway") { onSendAnyway() } }
+            sendLabel?.let { label -> Box(Modifier.weight(1f)) { SheetButton(label) { onSendAnyway() } } }
         }
     }
 }

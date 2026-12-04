@@ -2,6 +2,7 @@ package com.mudita.mmd.samples.hermes
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SlashCommandsTest {
@@ -46,5 +47,36 @@ class SlashRowsTest {
         assertEquals(4, rows.size)
         assertEquals(MORE_COMMANDS, rows.last().handle)
         assertEquals(slashSuggestions("ti"), slashRowsToShow(slashSuggestions("ti"), 4))
+    }
+}
+
+class HermesSlashCommandTest {
+    @Test fun hermesCommandsAreRecognisedButNotTheAppsOwn() {
+        assertEquals("/reload-mcp", unknownSlashCommand("/reload-mcp"))
+        assertEquals("/compress", unknownSlashCommand("  /compress now"))
+        assertEquals(null, unknownSlashCommand("/model"))
+        assertEquals(null, unknownSlashCommand("/title Trip plan"))
+    }
+
+    @Test fun pathsAndPlainTextArent() {
+        assertEquals(null, unknownSlashCommand("/etc/hosts has the entry"))
+        assertEquals(null, unknownSlashCommand("hello /reload-mcp"))
+        assertEquals(null, unknownSlashCommand("/"))
+        assertEquals(null, unknownSlashCommand("/ 2"))
+    }
+
+    @Test fun theNoticeSaysWhereToRunIt() {
+        assertTrue(slashCommandNotice("/reload-mcp", botChat = true).contains("Bot Chat can't take /reload-mcp"))
+        assertTrue(slashCommandNotice("/reload-mcp", botChat = false).contains("as text"))
+    }
+
+    @Test fun aBotChatRefusalIsExplainedAndNotRetried() {
+        val line = commandRefusalLine("/reload-mcp", "Bot Chat admission refused: invalid_params")
+        assertEquals("Hermes didn't run /reload-mcp: Bot Chat takes no slash commands from the app. Run it in the TUI or Desktop.", line)
+        assertEquals(null, commandRefusalLine("/reload-mcp", "HTTP 502"))
+        assertEquals(null, commandRefusalLine("hello", "invalid_params"))
+        assertEquals(false, retryableFailure("/reload-mcp", botChat = true))
+        assertEquals(true, retryableFailure("/reload-mcp", botChat = false))
+        assertEquals(true, retryableFailure("hello", botChat = true))
     }
 }
