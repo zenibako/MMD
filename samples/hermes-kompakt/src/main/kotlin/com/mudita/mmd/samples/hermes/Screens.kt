@@ -1285,6 +1285,12 @@ fun ChatScreen(
                             messageKey = m.id ?: "${m.time}:${m.text.hashCode()}",
                             onReadMore = { readerMessage = m },
                             onLongPress = if (readOnly) null else ({ messageSheet = m }),
+                            // The message an alert linked to opens, outlined, like any other.
+                            selected = m.id != null && m.id == highlightId,
+                            sameAuthorAsNext = shown.getOrNull(i + 1)?.let { n ->
+                                n.kind == MessageKind.CONVERSATION && n.role == m.role && n.sender == m.sender &&
+                                    n.time?.let { localDay(it, zone) } == day
+                            } == true,
                         )
                     m.kind == MessageKind.CONVERSATION ->
                         MessageBubble(

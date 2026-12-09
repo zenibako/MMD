@@ -9,6 +9,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,7 +33,7 @@ import com.mudita.mmd.components.text.TextMMD
 fun agentExchangeHeader(sender: String): String = "Message from $sender"
 
 /** What tapping the row does next, for the accessibility action and the trailing hint. */
-fun agentExchangeAction(open: Boolean): String = if (open) "Hide conversation" else "View conversation"
+fun agentExchangeAction(open: Boolean): String = if (open) "Hide message" else "Show message"
 
 /**
  * Another agent's message, collapsed to one line by default. Opening it draws the reply in the
@@ -48,9 +54,14 @@ fun AgentExchangeRow(
     onReadMore: (() -> Unit)? = null,
     // Long press: the same message actions a reply has (Reply, Edit and resend).
     onLongPress: (() -> Unit)? = null,
+    // The message an alert linked to: it opens by itself and gets the stock 3.5 dp outline.
+    selected: Boolean = false,
+    // Same agent next, on the same day: the rows sit 2 dp apart, as bubbles do.
+    sameAuthorAsNext: Boolean = false,
 ) {
-    var open by rememberSaveable(messageKey) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
+    var open by rememberSaveable(messageKey) { mutableStateOf(selected) }
+    LaunchedEffect(selected) { if (selected) open = true }
+    Column(Modifier.fillMaxWidth().padding(bottom = if (sameAuthorAsNext || open) 0.dp else 12.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -58,7 +69,8 @@ fun AgentExchangeRow(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextMMD("🤖", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            // A drawn envelope, like the app's other icons (an emoji renders as a gray blob on E Ink).
+            Icon(Icons.Outlined.Email, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             TextMMD(
                 agentExchangeHeader(sender),
@@ -78,7 +90,9 @@ fun AgentExchangeRow(
                 text,
                 mine = false,
                 time = time,
+                sameAuthorAsNext = sameAuthorAsNext,
                 markdown = true,
+                selected = selected,
                 onReadMore = onReadMore,
                 onLongPress = onLongPress,
             )

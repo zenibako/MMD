@@ -15,8 +15,8 @@ class AgentExchangeRowTest {
     }
 
     @Test fun theActionSaysWhatTheTapDoes() {
-        assertEquals("View conversation", agentExchangeAction(false))
-        assertEquals("Hide conversation", agentExchangeAction(true))
+        assertEquals("Show message", agentExchangeAction(false))
+        assertEquals("Hide message", agentExchangeAction(true))
     }
 
     @Test fun aStampedDeliveryBecomesOneAgentRow() {
