@@ -2,6 +2,7 @@ package com.mudita.mmd.samples.rex
 
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -29,6 +30,19 @@ sealed interface Screen {
 
 class MainActivity : ComponentActivity() {
     private var current: RexConnection? = null
+
+    // Volume keys page the open pane's text (see VolumeKeys); elsewhere they change the volume.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val direction = VolumeKeys.direction(keyCode) ?: return super.onKeyDown(keyCode, event)
+        val handler = VolumeKeys.handler ?: return super.onKeyDown(keyCode, event)
+        handler(direction)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (VolumeKeys.direction(keyCode) != null && VolumeKeys.handler != null) return true
+        return super.onKeyUp(keyCode, event)
+    }
 
     override fun onStop() {
         super.onStop()
@@ -93,5 +107,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+/** The screen that wants the volume keys sets [handler]: -1 for volume up (page up), +1 for down. */
+object VolumeKeys {
+    var handler: ((Int) -> Unit)? = null
+
+    fun direction(keyCode: Int): Int? = when (keyCode) {
+        KeyEvent.KEYCODE_VOLUME_UP -> -1
+        KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+        else -> null
     }
 }

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,6 +108,17 @@ fun SessionScreen(
     }
     LaunchedEffect(session.id) { loadPanes() }
 
+    // Volume up/down page the text by most of a screen, one redraw per press (no animation).
+    DisposableEffect(list) {
+        VolumeKeys.handler = { direction ->
+            scope.launch {
+                val page = list.layoutInfo.viewportSize.height * 0.85f
+                list.scrollBy(direction * page)
+            }
+        }
+        onDispose { VolumeKeys.handler = null }
+    }
+
     fun send(action: suspend (String, String) -> Unit) {
         val p = pane ?: return
         scope.launch {
@@ -155,6 +168,7 @@ fun SessionScreen(
                     placeholder = "Type, then send",
                     onSend = { val t = input; input = ""; send { s, b -> rex.type(s, b, t, submit = true) } },
                     modifier = Modifier.weight(1f),
+                    textStyle = mono.copy(fontSize = 18.sp, lineHeight = 22.sp),
                 )
                 OutlinedIconButton(SendOutlineIcon, "Send and press Enter", enabled = pane != null) {
                     val t = input

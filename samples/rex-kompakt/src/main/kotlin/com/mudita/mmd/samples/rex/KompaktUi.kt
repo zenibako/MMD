@@ -448,12 +448,19 @@ fun MessageBubble(text: String, mine: Boolean, time: String?, selected: Boolean 
 
 /** Compose-bar field: no outline or underline, just text, placeholder and a black cursor. */
 @Composable
-fun MessageField(value: String, onValueChange: (String) -> Unit, placeholder: String, onSend: () -> Unit, modifier: Modifier = Modifier) {
+fun MessageField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+) {
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
-        textStyle = MaterialTheme.typography.bodyLarge,
+        textStyle = textStyle,
         maxLines = 4,
         cursorBrush = SolidColor(Ink),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

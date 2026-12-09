@@ -8,7 +8,7 @@ multiplexer, on the Mudita Kompakt. It is a "check on my sessions" app, not a li
   you stands out.
 - **Session**: a text snapshot of a pane (scrollback and screen), taken on open, on Refresh,
   and once just after you send something. Never streamed, so the panel redraws only when you act.
-  A field sends a line with Enter; ⋮ > Keys sends single keys (1, 2, 3, y, n, Enter, Ctrl-C,
+  Volume up and down page the text. A monospace field sends a line with Enter; ⋮ > Keys sends single keys (1, 2, 3, y, n, Enter, Ctrl-C,
   Esc, Tab, Up, Down). ⋮ also picks the pane and the text size.
 - **Prompts**: when a Rex script asks connected apps for text or a pick
   (`client_prompt_requested`), the question opens as a bottom sheet; the first app to answer wins.
