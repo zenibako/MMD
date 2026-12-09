@@ -2,6 +2,9 @@ package com.mudita.mmd.samples.rex
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +38,7 @@ import com.mudita.mmd.components.lazy.LazyColumnMMD
 import com.mudita.mmd.components.text.TextMMD
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 object ScreenText {
     const val DEFAULT_SIZE = 14
@@ -112,10 +118,15 @@ fun SessionScreen(
     LaunchedEffect(session.id) { loadPanes() }
 
     // Volume up/down page the text by most of a screen, one redraw per press (no animation).
+    // Row height in px, set during layout below; read when a volume key pages the text.
+    val rowRef = remember { intArrayOf(1) }
     DisposableEffect(list) {
         VolumeKeys.handler = { direction ->
             scope.launch {
-                val page = list.layoutInfo.viewportSize.height * 0.85f
+                // A page is the visible rows less one, so the last line stays in view for context.
+                val row = rowRef[0]
+                val rows = list.layoutInfo.viewportSize.height / row
+                val page = ((rows - 1).coerceAtLeast(1) * row).toFloat()
                 list.scrollBy(direction * page)
             }
         }
@@ -136,7 +147,18 @@ fun SessionScreen(
         }
     }
 
-    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = textSize.sp, lineHeight = (textSize * 1.2f).sp, color = Ink)
+    // Every text row is a whole number of pixels tall, and the pane a whole number of rows, so
+    // the pane never shows half a line at its top or bottom.
+    val density = LocalDensity.current
+    val rowPx = with(density) { (textSize * 1.2f).sp.toPx() }.roundToInt().coerceAtLeast(1)
+    val mono = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = textSize.sp,
+        lineHeight = with(density) { rowPx.toSp() },
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        color = Ink,
+    )
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -165,10 +187,18 @@ fun SessionScreen(
                 DashedRowDivider()
             }
             if (status.isNotBlank()) StatusLine(status, onRetry = if (failed) ({ if (pane == null) loadPanes() else snapshot() }) else null)
-            LazyColumnMMD(Modifier.weight(1f).fillMaxWidth(), state = list) {
-                itemsIndexed(lines) { _, line ->
-                    // A blank line keeps its height so the screen's layout survives.
-                    TextMMD(if (line.isEmpty()) " " else line, Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = mono)
+            rowRef[0] = rowPx
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val rows = (constraints.maxHeight / rowPx).coerceAtLeast(1)
+                LazyColumnMMD(
+                    Modifier.fillMaxWidth().height(with(density) { (rows * rowPx).toDp() }),
+                    state = list,
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    itemsIndexed(lines) { _, line ->
+                        // A blank line keeps its height so the screen's layout survives.
+                        TextMMD(if (line.isEmpty()) " " else line, Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = mono)
+                    }
                 }
             }
             KompaktBottomBar {
