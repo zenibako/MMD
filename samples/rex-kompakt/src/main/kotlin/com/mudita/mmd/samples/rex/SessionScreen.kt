@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -200,7 +201,11 @@ fun SessionScreen(
                     ) {
                         itemsIndexed(lines) { _, line ->
                             // A blank line keeps its height so the screen's layout survives.
-                            TextMMD(linkify(line.ifEmpty { " " }), Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = mono)
+                            TextMMD(
+                                linkify(line.ifEmpty { " " }),
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp).snapToRows(rowPx),
+                                style = mono,
+                            )
                         }
                     }
                 }
@@ -267,4 +272,14 @@ fun SessionScreen(
             }
         }
     }
+}
+
+/**
+ * Makes an item exactly a whole number of [rowPx] rows tall, so with a pane that is also whole
+ * rows tall, scrolling to the end never leaves half a line at the top.
+ */
+private fun Modifier.snapToRows(rowPx: Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val rows = ((placeable.height + rowPx / 2) / rowPx).coerceAtLeast(1)
+    layout(placeable.width, rows * rowPx) { placeable.place(0, 0) }
 }
