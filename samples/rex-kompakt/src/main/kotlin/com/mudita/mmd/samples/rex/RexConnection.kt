@@ -213,11 +213,10 @@ class RexConnection(server: String, @Suppress("unused") private val scope: Corou
     /** The name of the pane's foreground process, if the terminal reports one. */
     suspend fun foregroundProcess(sessionId: String, blockId: String): String? {
         val p = blockMethod(sessionId, blockId, "com.superlogical.terminal.process", JSONObject())
-        // The result's shape isn't documented publicly; take the first name-like field found.
-        fun pick(o: JSONObject?): String? = o?.let { j ->
-            listOf("name", "comm", "command", "executable", "path", "argv0").firstNotNullOfOrNull { j.optStringOrNull(it) }
-        }
-        return pick(p.optJSONObject("foreground")) ?: pick(p.optJSONObject("process")) ?: pick(p)
+        // Rex's own labelling rule: the first of script, argv0 and name; a login shell's argv0 is "-zsh".
+        val fg = p.optJSONObject("foreground") ?: p.optJSONObject("child") ?: return null
+        return listOf("script", "argv0", "name").firstNotNullOfOrNull { fg.optStringOrNull(it) }
+            ?.removePrefix("-")?.substringAfterLast('/')
     }
 
     /** Answers a prompt: text for input prompts, ids for pick prompts, or null to cancel. */
