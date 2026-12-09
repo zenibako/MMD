@@ -108,7 +108,7 @@ fun SessionScreen(
             failed = false
             try {
                 panes = rex.panes(session.id)
-                pane = panes.firstOrNull { it.focused } ?: panes.firstOrNull()
+                pane = panes.firstOrNull { it.status?.needsYou == true } ?: panes.firstOrNull { it.focused } ?: panes.firstOrNull()
                 if (pane == null) status = "This session has no terminal panes." else snapshot()
             } catch (e: Exception) {
                 status = rex.describe(e)
@@ -251,7 +251,7 @@ fun SessionScreen(
                 }
             }
             "pane" -> KompaktSheet("Pane", onDismiss = { sheet = null }) {
-                SheetChoices(panes, label = { it.label }, selected = { it.id == pane?.id }) {
+                SheetChoices(panes, label = { p -> p.status?.takeIf { it.needsYou }?.let { "${p.label} · waiting" } ?: p.label }, selected = { it.id == pane?.id }) {
                     sheet = null
                     pane = it
                     lines = emptyList()
