@@ -9,18 +9,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mudita.mmd.components.text.TextMMD
@@ -69,8 +65,8 @@ fun AgentExchangeRow(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // A drawn envelope, like the app's other icons (an emoji renders as a gray blob on E Ink).
-            Icon(Icons.Outlined.Email, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
+            // The robot marks an agent at a glance; the Kompakt draws emoji. Decorative: the label says who.
+            TextMMD("🤖", modifier = Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Spacer(Modifier.width(8.dp))
             TextMMD(
                 agentExchangeHeader(sender),
