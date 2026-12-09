@@ -2,6 +2,7 @@ package com.mudita.mmd.samples.rex
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
@@ -190,14 +191,17 @@ fun SessionScreen(
             rowRef[0] = rowPx
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val rows = (constraints.maxHeight / rowPx).coerceAtLeast(1)
-                LazyColumnMMD(
-                    Modifier.fillMaxWidth().height(with(density) { (rows * rowPx).toDp() }),
-                    state = list,
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    itemsIndexed(lines) { _, line ->
-                        // A blank line keeps its height so the screen's layout survives.
-                        TextMMD(if (line.isEmpty()) " " else line, Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = mono)
+                // Long-press selects text (then Copy); a tap on an underlined URL opens it.
+                SelectionContainer {
+                    LazyColumnMMD(
+                        Modifier.fillMaxWidth().height(with(density) { (rows * rowPx).toDp() }),
+                        state = list,
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        itemsIndexed(lines) { _, line ->
+                            // A blank line keeps its height so the screen's layout survives.
+                            TextMMD(linkify(line.ifEmpty { " " }), Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = mono)
+                        }
                     }
                 }
             }
