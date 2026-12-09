@@ -1,0 +1,212 @@
+package com.mudita.mmd.samples.rex
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mudita.mmd.components.lazy.LazyColumnMMD
+import com.mudita.mmd.components.text.TextMMD
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+object ScreenText {
+    const val DEFAULT_SIZE = 14
+    const val MIN_SIZE = 10
+    const val MAX_SIZE = 20
+}
+
+/** Keys offered in the Keys sheet: label and the key name Rex understands. */
+private val Keys = listOf(
+    "Enter" to RexKey.ENTER,
+    "Ctrl-C" to RexKey.CTRL_C,
+    "Esc" to RexKey.ESCAPE,
+    "Tab" to RexKey.TAB,
+    "Up" to RexKey.UP,
+    "Down" to RexKey.DOWN,
+)
+
+/** Single characters typed without Enter, for menus that take one key (agents' 1/2/3, y/n). */
+private val QuickText = listOf("1", "2", "3", "y", "n")
+
+/**
+ * One session: a snapshot of a pane's screen as plain text, taken when the screen opens, on
+ * Refresh and once shortly after sending input. Never a live stream: E Ink shows each redraw,
+ * so the text changes only when the user acts.
+ */
+@Composable
+fun SessionScreen(
+    rex: RexConnection,
+    session: RexSession,
+    textSize: Int,
+    onTextSize: (Int) -> Unit,
+    onBack: () -> Unit,
+) {
+    var panes by remember { mutableStateOf<List<RexPane>>(emptyList()) }
+    var pane by remember { mutableStateOf<RexPane?>(null) }
+    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var status by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf("") }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    fun snapshot(after: Long = 0) {
+        val p = pane ?: return
+        scope.launch {
+            if (after > 0) delay(after)
+            status = "Loading screen…"
+            failed = false
+            try {
+                lines = rex.screenText(session.id, p.id).trimEnd('\n').split('\n')
+                pane = p.copy(status = runCatching { rex.programStatus(session.id, p.id) }.getOrNull())
+                status = ""
+                if (lines.isNotEmpty()) list.scrollToItem(lines.size - 1, Int.MAX_VALUE)
+            } catch (e: Exception) {
+                status = rex.describe(e)
+                failed = true
+            }
+        }
+    }
+
+    fun loadPanes() {
+        scope.launch {
+            status = "Loading…"
+            failed = false
+            try {
+                panes = rex.panes(session.id)
+                pane = panes.firstOrNull { it.focused } ?: panes.firstOrNull()
+                if (pane == null) status = "This session has no terminal panes." else snapshot()
+            } catch (e: Exception) {
+                status = rex.describe(e)
+                failed = true
+            }
+        }
+    }
+    LaunchedEffect(session.id) { loadPanes() }
+
+    fun send(action: suspend (String, String) -> Unit) {
+        val p = pane ?: return
+        scope.launch {
+            try {
+                action(session.id, p.id)
+                // One snapshot once the program has had a moment to answer; no polling after that.
+                snapshot(after = 800)
+            } catch (e: Exception) {
+                status = rex.describe(e)
+                failed = false
+            }
+        }
+    }
+
+    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = textSize.sp, lineHeight = (textSize * 1.2f).sp, color = Ink)
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            KompaktTopBar(
+                title = session.label,
+                onBack = onBack,
+                label = pane?.takeIf { panes.size > 1 }?.label,
+            ) {
+                BarIcon(RetryIcon, "Refresh", enabled = pane != null) { snapshot() }
+                BarIcon(MoreIcon, "More options") { sheet = "menu" }
+            }
+            pane?.status?.takeIf { it.state != "idle" }?.let { ps ->
+                TextMMD(
+                    ps.line(),
+                    Modifier.fillMaxWidth().padding(horizontal = Kompakt.TextInset, vertical = 6.dp),
+                    style = if (ps.needsYou) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                )
+                DashedRowDivider()
+            }
+            if (status.isNotBlank()) StatusLine(status, onRetry = if (failed) ({ if (pane == null) loadPanes() else snapshot() }) else null)
+            LazyColumnMMD(Modifier.weight(1f).fillMaxWidth(), state = list) {
+                itemsIndexed(lines) { _, line ->
+                    // A blank line keeps its height so the screen's layout survives.
+                    TextMMD(if (line.isEmpty()) " " else line, Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = mono)
+                }
+            }
+            KompaktBottomBar {
+                MessageField(
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = "Type, then send",
+                    onSend = { val t = input; input = ""; send { s, b -> rex.type(s, b, t, submit = true) } },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedIconButton(SendOutlineIcon, "Send and press Enter", enabled = pane != null) {
+                    val t = input
+                    input = ""
+                    send { s, b -> rex.type(s, b, t, submit = true) }
+                }
+            }
+        }
+
+        PromptSheets(rex)
+
+        when (sheet) {
+            "menu" -> KompaktSheet(session.label, onDismiss = { sheet = null }) {
+                SheetButton("Keys") { sheet = "keys" }
+                if (panes.size > 1) SheetButton("Pane: ${pane?.label ?: ""}") { sheet = "pane" }
+                SheetButton("Text size: $textSize") { sheet = "size" }
+            }
+            "keys" -> KompaktSheet("Send a key", onDismiss = { sheet = null }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickText.forEach { t ->
+                        KompaktButton(t, filled = false, modifier = Modifier.weight(1f)) {
+                            sheet = null
+                            send { s, b -> rex.type(s, b, t, submit = false) }
+                        }
+                    }
+                }
+                Keys.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { (label, key) ->
+                            KompaktButton(label, filled = false, modifier = Modifier.weight(1f)) {
+                                sheet = null
+                                send { s, b -> rex.key(s, b, key) }
+                            }
+                        }
+                    }
+                }
+            }
+            "pane" -> KompaktSheet("Pane", onDismiss = { sheet = null }) {
+                SheetChoices(panes, label = { it.label }, selected = { it.id == pane?.id }) {
+                    sheet = null
+                    pane = it
+                    lines = emptyList()
+                    snapshot()
+                }
+            }
+            "size" -> KompaktSheet("Text size", onDismiss = { sheet = null }, closeLabel = "Done") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    KompaktButton("−", filled = false, enabled = textSize > ScreenText.MIN_SIZE) { onTextSize(textSize - 1) }
+                    TextMMD("$textSize sp", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                    KompaktButton("+", filled = false, enabled = textSize < ScreenText.MAX_SIZE) { onTextSize(textSize + 1) }
+                }
+            }
+        }
+    }
+}
