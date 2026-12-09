@@ -178,9 +178,9 @@ fun LazyColumnMMD(
                             if (!isDragging) {
                                 isDragging = true
                                 val direction = if (dragAmount > 0) -1 else 1
-                                val newIdx = (state.firstVisibleItemIndex + direction * scrollStep)
-                                    .coerceIn(0, layoutInfo.totalItemsCount - 1)
-                                scope.launch { state.scrollToItem(newIdx) }
+                                stepTarget(state.firstVisibleItemIndex + direction * scrollStep, layoutInfo.totalItemsCount)?.let { newIdx ->
+                                    scope.launch { state.scrollToItem(newIdx) }
+                                }
                             }
                         } else {
                             scope.launch { state.scrollBy(-dragAmount) }
@@ -205,9 +205,14 @@ fun LazyColumnMMD(
                 listState = state,
                 scope = scope,
                 scrollOnce = { direction ->
-                    val newIdx = (state.firstVisibleItemIndex - direction * scrollStep)
-                        .coerceIn(0, state.layoutInfo.totalItemsCount - 1)
-                    scope.launch { state.scrollToItem(newIdx) }
+                    if (scrollStep > 0) {
+                        stepTarget(state.firstVisibleItemIndex - direction * scrollStep, state.layoutInfo.totalItemsCount)?.let { newIdx ->
+                            scope.launch { state.scrollToItem(newIdx) }
+                        }
+                    } else {
+                        // Drag-distance mode has no item step: page by most of the viewport instead.
+                        scope.launch { state.scrollBy(-direction * pageSize(state)) }
+                    }
                 },
             )
         }
@@ -311,9 +316,9 @@ fun LazyRowMMD(
                             if (!isDragging) {
                                 isDragging = true
                                 val direction = if (dragAmount > 0) -1 else 1
-                                val newIdx = (state.firstVisibleItemIndex + direction * scrollStep)
-                                    .coerceIn(0, layoutInfo.totalItemsCount - 1)
-                                scope.launch { state.scrollToItem(newIdx) }
+                                stepTarget(state.firstVisibleItemIndex + direction * scrollStep, layoutInfo.totalItemsCount)?.let { newIdx ->
+                                    scope.launch { state.scrollToItem(newIdx) }
+                                }
                             }
                         } else {
                             scope.launch { state.scrollBy(-dragAmount) }
@@ -337,9 +342,14 @@ fun LazyRowMMD(
                 listState = state,
                 scope = scope,
                 scrollOnce = { direction ->
-                    val newIdx = (state.firstVisibleItemIndex - direction * scrollStep)
-                        .coerceIn(0, state.layoutInfo.totalItemsCount - 1)
-                    scope.launch { state.scrollToItem(newIdx) }
+                    if (scrollStep > 0) {
+                        stepTarget(state.firstVisibleItemIndex - direction * scrollStep, state.layoutInfo.totalItemsCount)?.let { newIdx ->
+                            scope.launch { state.scrollToItem(newIdx) }
+                        }
+                    } else {
+                        // Drag-distance mode has no item step: page by most of the viewport instead.
+                        scope.launch { state.scrollBy(-direction * pageSize(state)) }
+                    }
                 },
             )
         }
@@ -674,3 +684,15 @@ object LazyDefaultsMMD {
 
 internal val LazyListState.maxValue
     get() = layoutInfo.totalItemsCount - 1
+
+/** Distance the scrollbar arrows move in drag-distance mode: 90% of the viewport. */
+private fun pageSize(state: LazyListState): Float {
+    val info = state.layoutInfo
+    return (info.viewportEndOffset - info.viewportStartOffset) * 0.9f
+}
+
+/**
+ * The item to jump to for a stepped scroll: [target] clamped to the list, or null when the list
+ * is empty (there is nothing to scroll to, and clamping to 0..-1 would throw).
+ */
+internal fun stepTarget(target: Int, total: Int): Int? = if (total <= 0) null else target.coerceIn(0, total - 1)
