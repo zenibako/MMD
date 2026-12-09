@@ -32,6 +32,19 @@ private val DELIVERY_PROFILE = Regex("""\s-p\s+'?([A-Za-z0-9_-]+)'?""")
 private val WAIT_REPLY_LABEL = Regex("""--wait-reply\s+\S+\s+(?:'([^']+)'|"([^"]+)"|(\S+))""")
 
 /**
+ * The reply text inside a delivery's output. `bot_mode_dm.py --run-delivery` prints one JSON
+ * object (`{"reply": "…", "status": "settled", "delivery_id": "…"}`); a relay waiter prints
+ * plain text. Anything unparseable is shown as it arrived rather than dropped, so a format
+ * change degrades to the old behaviour instead of hiding the answer.
+ */
+fun agentReplyBody(raw: String): String {
+    val text = raw.trim()
+    if (!text.startsWith("{")) return raw
+    val reply = runCatching { org.json.JSONObject(text).optString("reply") }.getOrNull()
+    return reply?.takeIf { it.isNotBlank() } ?: raw
+}
+
+/**
  * The reply another agent sent back to a `message_agent` DM. Hermes stores it as a
  * `process_complete` notice: `[IMPORTANT: Background process <id> completed …]` with a
  * `Command:` line naming the delivery (`bot_mode_dm.py --run-delivery … -p <profile>`, or
@@ -57,6 +70,9 @@ fun parseAgentReply(content: String): AgentMessage? {
     if (body.endsWith("]")) body = body.dropLast(1).trimEnd()
     // A relay's waiter prints "Reply from <label>:" before the reply.
     body = body.removePrefix("Reply from $sender:").trim()
+    // A delivery prints one JSON object; its `reply` is the answer (the `delivery_id` is
+    // bookkeeping the chat doesn't show).
+    body = agentReplyBody(body).trim()
     if (body.isEmpty()) return null
     return AgentMessage(sender, body, profile?.let { if (it == "default") "hermes" else it })
 }

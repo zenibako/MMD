@@ -1274,6 +1274,18 @@ fun ChatScreen(
                 if (day != null && day != previousDay) DaySeparator(dayMarkerLabel(day, today, locale, dayNames))
                 when {
                     m.interim -> InterimLine(m.text)
+                    // Another agent's message: one quiet line until you open it. Its body stays
+                    // out of the thread; the tap draws it in the ordinary reply bubble.
+                    m.kind == MessageKind.CONVERSATION && m.role == AGENT_ROLE && !m.sender.isNullOrBlank() ->
+                        AgentExchangeRow(
+                            sender = m.sender.orEmpty(),
+                            text = m.text,
+                            time = listOfNotNull(m.time?.let { timeOfDayLabel(it, zone, locale, use24h) }, m.footer)
+                                .joinToString(" · "),
+                            messageKey = m.id ?: "${m.time}:${m.text.hashCode()}",
+                            onReadMore = { readerMessage = m },
+                            onLongPress = if (readOnly) null else ({ messageSheet = m }),
+                        )
                     m.kind == MessageKind.CONVERSATION ->
                         MessageBubble(
                             m.text,
