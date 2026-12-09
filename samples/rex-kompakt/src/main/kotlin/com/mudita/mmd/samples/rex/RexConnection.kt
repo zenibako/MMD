@@ -24,10 +24,17 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-data class RexSession(val id: String, val label: String, val summary: String? = null)
+data class RexSession(val id: String, val label: String, val summary: String? = null, val app: String? = null)
 
 /** A terminal block. [status] is its program status line, if a program reports one. */
-data class RexPane(val id: String, val label: String, val focused: Boolean, val status: ProgramStatus? = null)
+data class RexPane(
+    val id: String,
+    val label: String,
+    val focused: Boolean,
+    val status: ProgramStatus? = null,
+    /** The program in front: the app named by its program status, else the foreground process. */
+    val app: String? = null,
+)
 
 /** What a program in a pane reports through Rex's program status protocol (OSC 7501). */
 data class ProgramStatus(val state: String, val kind: String?, val title: String?, val msg: String?, val app: String?) {
@@ -116,7 +123,8 @@ class RexConnection(server: String, @Suppress("unused") private val scope: Corou
         // Summarise each session by its panes' program status, so the list says which one needs you.
         return list.map { s ->
             val panes = runCatching { panes(s.id) }.getOrNull()
-            s.copy(summary = panes?.let { summarise(it) })
+            val lead = panes?.let { p -> p.firstOrNull { it.status?.needsYou == true } ?: p.firstOrNull { it.focused } ?: p.firstOrNull() }
+            s.copy(summary = panes?.let { summarise(it) }, app = lead?.app)
         }
     }
 
@@ -131,11 +139,13 @@ class RexConnection(server: String, @Suppress("unused") private val scope: Corou
             .filter { it.optString("creator_name").contains("terminal") || it.optString("flavor").contains("terminal") }
         return blocks.mapIndexed { i, b ->
             val id = b.getString("block_id")
+            val status = runCatching { programStatus(sessionId, id) }.getOrNull()
             RexPane(
                 id = id,
                 label = b.optString("label").ifBlank { "Pane ${i + 1}" },
                 focused = id == focused,
-                status = runCatching { programStatus(sessionId, id) }.getOrNull(),
+                status = status,
+                app = status?.app ?: runCatching { foregroundProcess(sessionId, id) }.getOrNull(),
             )
         }
     }
@@ -198,6 +208,16 @@ class RexConnection(server: String, @Suppress("unused") private val scope: Corou
             }
         // Most urgent first: a blocked program, then one working, then the rest.
         return records.minByOrNull { listOf("blocked", "error", "working", "done", "idle").indexOf(it.state).let { i -> if (i < 0) 9 else i } }
+    }
+
+    /** The name of the pane's foreground process, if the terminal reports one. */
+    suspend fun foregroundProcess(sessionId: String, blockId: String): String? {
+        val p = blockMethod(sessionId, blockId, "com.superlogical.terminal.process", JSONObject())
+        // The result's shape isn't documented publicly; take the first name-like field found.
+        fun pick(o: JSONObject?): String? = o?.let { j ->
+            listOf("name", "comm", "command", "executable", "path", "argv0").firstNotNullOfOrNull { j.optStringOrNull(it) }
+        }
+        return pick(p.optJSONObject("foreground")) ?: pick(p.optJSONObject("process")) ?: pick(p)
     }
 
     /** Answers a prompt: text for input prompts, ids for pick prompts, or null to cancel. */

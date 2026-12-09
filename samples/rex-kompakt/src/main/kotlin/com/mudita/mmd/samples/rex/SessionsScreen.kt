@@ -3,7 +3,10 @@ package com.mudita.mmd.samples.rex
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,8 +47,15 @@ fun SessionsScreen(rex: RexConnection, onOpen: (RexSession) -> Unit, onSettings:
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            KompaktTopBar("Rex", label = rex.hostLabel) {
+            KompaktTopBar("Rex") {
                 BarIcon(MoreIcon, "More options") { menu = true }
+            }
+            // The server these sessions live on.
+            rex.hostLabel?.let { host ->
+                KompaktRow(
+                    title = host,
+                    leading = { Icon(HostIcon, "Host", tint = Ink, modifier = Modifier.size(28.dp)) },
+                )
             }
             if (status.isNotBlank()) StatusLine(status, onRetry = if (failed) ({ load() }) else null)
             val list = sessions
@@ -57,7 +67,8 @@ fun SessionsScreen(rex: RexConnection, onOpen: (RexSession) -> Unit, onSettings:
                         KompaktRow(
                             title = s.label,
                             subtitle = s.summary,
-                            trailing = { androidx.compose.material3.Icon(ChevronRightIcon, null, tint = Ink) },
+                            leading = { Icon(appIcon(s.app), s.app ?: "Shell", tint = Ink, modifier = Modifier.size(28.dp)) },
+                            trailing = { Icon(ChevronRightIcon, null, tint = Ink) },
                             onClick = { onOpen(s) },
                         )
                     }

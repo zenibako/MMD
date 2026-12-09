@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +84,8 @@ fun SessionScreen(
             failed = false
             try {
                 lines = rex.screenText(session.id, p.id).trimEnd('\n').split('\n')
-                pane = p.copy(status = runCatching { rex.programStatus(session.id, p.id) }.getOrNull())
+                val ps = runCatching { rex.programStatus(session.id, p.id) }.getOrNull()
+                pane = p.copy(status = ps, app = ps?.app ?: p.app)
                 status = ""
                 if (lines.isNotEmpty()) list.scrollToItem(lines.size - 1, Int.MAX_VALUE)
             } catch (e: Exception) {
@@ -145,13 +148,20 @@ fun SessionScreen(
                 BarIcon(RetryIcon, "Refresh", enabled = pane != null) { snapshot() }
                 BarIcon(MoreIcon, "More options") { sheet = "menu" }
             }
-            pane?.status?.takeIf { it.state != "idle" }?.let { ps ->
-                TextMMD(
-                    ps.line(),
+            pane?.let { p ->
+                val ps = p.status?.takeIf { it.state != "idle" }
+                Row(
                     Modifier.fillMaxWidth().padding(horizontal = Kompakt.TextInset, vertical = 6.dp),
-                    style = if (ps.needsYou) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(appIcon(p.app), p.app ?: "Shell", tint = Ink, modifier = Modifier.size(24.dp))
+                    TextMMD(
+                        ps?.line() ?: p.app ?: "Shell",
+                        Modifier.padding(start = 12.dp),
+                        style = if (ps?.needsYou == true) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                    )
+                }
                 DashedRowDivider()
             }
             if (status.isNotBlank()) StatusLine(status, onRetry = if (failed) ({ if (pane == null) loadPanes() else snapshot() }) else null)
