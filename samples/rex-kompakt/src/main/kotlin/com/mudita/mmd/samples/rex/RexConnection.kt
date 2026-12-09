@@ -34,7 +34,12 @@ data class RexPane(
     val status: ProgramStatus? = null,
     /** The program in front: the app named by its program status, else the foreground process. */
     val app: String? = null,
-)
+    /** Last folder of the foreground process's working directory. */
+    val folder: String? = null,
+) {
+    /** Rex labels most panes "shell", so name them by program and folder: "claude · MMD". */
+    val title: String get() = listOfNotNull(app ?: label, folder).joinToString(" · ")
+}
 
 /** What a program in a pane reports through Rex's program status protocol (OSC 7501). */
 data class ProgramStatus(val state: String, val kind: String?, val title: String?, val msg: String?, val app: String?) {
@@ -140,12 +145,14 @@ class RexConnection(server: String, @Suppress("unused") private val scope: Corou
         return blocks.mapIndexed { i, b ->
             val id = b.getString("block_id")
             val status = runCatching { programStatus(sessionId, id) }.getOrNull()
+            val fg = runCatching { foreground(sessionId, id) }.getOrNull()
             RexPane(
                 id = id,
                 label = b.optString("label").ifBlank { "Pane ${i + 1}" },
                 focused = id == focused,
                 status = status,
-                app = status?.app ?: runCatching { foregroundProcess(sessionId, id) }.getOrNull(),
+                app = status?.app ?: fg?.first,
+                folder = fg?.second,
             )
         }
     }
@@ -210,13 +217,15 @@ class RexConnection(server: String, @Suppress("unused") private val scope: Corou
         return records.minByOrNull { listOf("blocked", "error", "working", "done", "idle").indexOf(it.state).let { i -> if (i < 0) 9 else i } }
     }
 
-    /** The name of the pane's foreground process, if the terminal reports one. */
-    suspend fun foregroundProcess(sessionId: String, blockId: String): String? {
+    /** The pane's foreground program name and the last folder of its working directory. */
+    suspend fun foreground(sessionId: String, blockId: String): Pair<String?, String?>? {
         val p = blockMethod(sessionId, blockId, "com.superlogical.terminal.process", JSONObject())
-        // Rex's own labelling rule: the first of script, argv0 and name; a login shell's argv0 is "-zsh".
         val fg = p.optJSONObject("foreground") ?: p.optJSONObject("child") ?: return null
-        return listOf("script", "argv0", "name").firstNotNullOfOrNull { fg.optStringOrNull(it) }
+        // Rex's own labelling rule: the first of script, argv0 and name; a login shell's argv0 is "-zsh".
+        val name = listOf("script", "argv0", "name").firstNotNullOfOrNull { fg.optStringOrNull(it) }
             ?.removePrefix("-")?.substringAfterLast('/')
+        val folder = fg.optStringOrNull("cwd")?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() && it != "~" }
+        return name to folder
     }
 
     /** Answers a prompt: text for input prompts, ids for pick prompts, or null to cancel. */

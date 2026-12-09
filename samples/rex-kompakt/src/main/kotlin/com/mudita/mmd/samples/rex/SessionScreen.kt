@@ -167,7 +167,7 @@ fun SessionScreen(
             KompaktTopBar(
                 title = session.label,
                 onBack = onBack,
-                label = pane?.takeIf { panes.size > 1 }?.label,
+                label = pane?.takeIf { panes.size > 1 }?.title,
             ) {
                 BarIcon(RetryIcon, "Refresh", enabled = pane != null) { snapshot() }
                 BarIcon(MoreIcon, "More options") { sheet = "menu" }
@@ -232,7 +232,7 @@ fun SessionScreen(
         when (sheet) {
             "menu" -> KompaktSheet(session.label, onDismiss = { sheet = null }) {
                 SheetButton("Keys") { sheet = "keys" }
-                if (panes.size > 1) SheetButton("Pane: ${pane?.label ?: ""}") { sheet = "pane" }
+                if (panes.size > 1) SheetButton("Pane: ${pane?.title ?: ""}") { sheet = "pane" }
                 SheetButton("Text size: $textSize") { sheet = "size" }
             }
             "keys" -> KompaktSheet("Send a key", onDismiss = { sheet = null }) {
@@ -256,7 +256,7 @@ fun SessionScreen(
                 }
             }
             "pane" -> KompaktSheet("Pane", onDismiss = { sheet = null }) {
-                SheetChoices(panes, label = { p -> p.status?.takeIf { it.needsYou }?.let { "${p.label} · waiting" } ?: p.label }, selected = { it.id == pane?.id }) {
+                SheetChoices(panes, label = { p -> if (p.status?.needsYou == true) "${p.title} · waiting" else p.title }, selected = { it.id == pane?.id }) {
                     sheet = null
                     pane = it
                     lines = emptyList()
